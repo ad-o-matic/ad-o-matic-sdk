@@ -1,0 +1,21 @@
+name: adomatic_banner
+description: Zero-dependency 1-line P2P cross-promotion banner SDK for Flutter (Android & iOS) with automatic AdMob cap-overflow fallback and zero user tracking.
+version: 5.9.0
+homepage: https://ad-o-matic.com
+repository: https://github.com/ad-o-matic/ad-o-matic-sdk
+issue_tracker: https://github.com/ad-o-matic/ad-o-matic-sdk/issues
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: '>=3.10.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+topics:
+  - ads
+  - cross-promotion
+  - monetization
+  - flutter
+  - zero-tracking

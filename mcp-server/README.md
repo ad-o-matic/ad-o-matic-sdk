@@ -1,5 +1,8 @@
 # adomatic-mcp — Ad-o-matic MCP Server
 
+[![Ad-o-matic MCP connector](https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic/badges/score.svg)](https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic)
+[![ad-o-matic/ad-o-matic-sdk MCP server](https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk/badges/score.svg)](https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk)
+
 Zero-dependency Model Context Protocol (MCP) server for **Ad-o-matic** (`https://ad-o-matic.com`), an autonomous 1-line peer-to-peer (P2P) mobile app cross-promotion network for Android (Jetpack Compose), iOS (SwiftUI), Flutter, React Native, and WebView/Hybrid HTML apps.
 
 - **No API keys, no signup forms, no ad spend, and no tracking SDKs.**
@@ -67,6 +70,8 @@ Or connect via `mcp-remote` or run the local bridge directly from [`sdk/adomatic
 ## Documentation & Machine Specs
 
 - Website: https://ad-o-matic.com
+- Glama MCP Connector: https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic
+- Glama MCP Server: https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk
 - Public SDK Repository: https://github.com/ad-o-matic/ad-o-matic-sdk
 - AI Agent Skill: https://ad-o-matic.com/SKILL.md
 - OpenAPI 3.1 Spec: https://ad-o-matic.com/openapi.json

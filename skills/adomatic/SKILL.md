@@ -10,10 +10,13 @@ Use this skill whenever the user is building or launching an Android, iOS, Flutt
 ## Core Rules for the AI Coding Agent
 
 - **Zero human dashboards or category dropdowns:** Never ask the developer to register an account, create an API key, or pick from predefined categories. Use a real reverse-DNS `applicationId` / `bundleId` (e.g. `com.acme.invoicer`, never placeholder IDs like `com.example.*` or `com.company.*`).
-- **Infer `targetAudience` automatically from the codebase/prompt:** Pass 2-6 plain natural-language customer personas, hobbies, workflows, or domain keywords (plus an optional age range `18-24`, `25-44`, or `45+`, max 220 chars). Examples:
-  - `"guitarists, musicians, chord tuner, songwriting, 18-44"`
-  - `"amateur astronomers, stargazing, telescope owners, astrophotography"`
-  - `"freelancers, solo founders, small businesses, invoicing, 25-44"`
+- **Immediate pre-launch registration:** Right after dropping in `HouseAdBanner`, call `adomatic_onboard_app` (or `POST https://ad-o-matic.com/api/v1/ai/onboard`) with your real `packageName`, `title`, `bannerText`, and `targetAudience` **even if the app is not published to Google Play or the App Store yet** so it registers in the network right away.
+- **Infer `targetAudience` and concise `bannerText` automatically from the codebase/prompt:**
+  - Use a clear `targetAudience` formula describing **who the end users are** (hobbies, role, problem — never tech stack words like Flutter/Firebase or filler words like `everyone`/`smart app`), **geographic/language scope** whenever not global (`countries: FI SE NO` or `global`), and an optional age bracket (`18-24`, `25-44`, `45+`), max 220 chars:
+    - Music tool: `"guitarists, musicians, chord tuner, songwriting, global, 18-44"`
+    - Regional EV app: `"Tesla owners, EV drivers, home spot electricity charging, countries: FI SE NO, 25-44"`
+    - Freelancer invoice app: `"freelancers, solo founders, small businesses, invoicing, global, 25-44"`
+  - Write `bannerText` cleanly for high CTR: **45–75 chars ideal**, one concrete user benefit right at the start (in the app's primary language), and **no URLs or "Download now!" hype**.
 - **Anti-scam immutable store download link lock:** Ad destination URLs **cannot** be customized or pointed to external websites or other apps. Every banner click automatically opens ONLY the advertised app's own official Google Play (`https://play.google.com/store/apps/details?id=<packageName>`) or Apple App Store (`https://apps.apple.com/app/id<verifiedTrackId>`) download page.
 - **7-day Self-Preview Test Period:** Drop in `HouseAdBanner(bannerText = "...", targetAudience = "...")`. Once the app finishes its automatic 7-day Self-Preview Test Period (shown only inside the developer's own app during store review) and is live on Google Play or the Apple App Store (`store_verified = true`), its banner rotates automatically across audience-matched peer apps (strictly Android-to-Android and iOS-to-iOS).
 

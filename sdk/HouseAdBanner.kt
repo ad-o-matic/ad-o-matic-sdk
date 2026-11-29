@@ -41,10 +41,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -87,6 +90,97 @@ import java.util.Locale
  * zero personal data, zero device IDs, zero QUERY_ALL_PACKAGES permission, zero GDPR popups.
  */
 
+data class AdomaticThemeColors(
+    val surfaceBg: String,
+    val borderCol: String,
+    val inkPrimary: String,
+    val inkSecondary: String,
+    val ctaBg: String,
+    val divider: String,
+    val dividerAlpha: Float,
+    val prefix: String,
+    val brand: String,
+    val genesis: String
+)
+
+data class AdomaticUiConfig(
+    val footerVisible: Boolean = true,
+    val showDivider: Boolean = true,
+    val dividerHeight: Float = 0.6f,
+    val dividerInsetH: Float = 8.0f,
+    val footerPaddingH: Float = 8.0f,
+    val footerPaddingTop: Float = 2.5f,
+    val footerPaddingBottom: Float = 3.0f,
+    val poweredPrefix: String = "Powered by ",
+    val poweredBrand: String = "ad-o-matic",
+    val poweredPrefixSize: Float = 6.8f,
+    val poweredBrandSize: Float = 8.8f,
+    val genesisLabel: String = "Genesis Member",
+    val genesisFontSize: Float = 7.8f,
+    val genesisLetterSpacing: Float = 0.35f,
+    val crownWidth: Float = 9.0f,
+    val crownHeight: Float = 7.5f,
+    val crownGap: Float = 3.0f,
+    val showCrown: Boolean = true,
+    val themes: Map<String, AdomaticThemeColors> = emptyMap()
+)
+
+private fun parseHexColorOr(raw: String?, fallback: Color): Color {
+    val s = raw?.trim() ?: return fallback
+    if (!s.matches(Regex("^#[0-9a-fA-F]{6}$"))) return fallback
+    return try {
+        Color(android.graphics.Color.parseColor(s))
+    } catch (_: Exception) {
+        fallback
+    }
+}
+
+private fun parseUiConfig(obj: JSONObject?): AdomaticUiConfig {
+    if (obj == null) return AdomaticUiConfig()
+    val themeMap = mutableMapOf<String, AdomaticThemeColors>()
+    val themesObj = obj.optJSONObject("themes")
+    if (themesObj != null) {
+        val it = themesObj.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            val t = themesObj.optJSONObject(k) ?: continue
+            themeMap[k] = AdomaticThemeColors(
+                surfaceBg = t.optString("surfaceBg", ""),
+                borderCol = t.optString("borderCol", ""),
+                inkPrimary = t.optString("inkPrimary", ""),
+                inkSecondary = t.optString("inkSecondary", ""),
+                ctaBg = t.optString("ctaBg", ""),
+                divider = t.optString("divider", ""),
+                dividerAlpha = t.optDouble("dividerAlpha", 0.2).toFloat().coerceIn(0f, 1f),
+                prefix = t.optString("prefix", ""),
+                brand = t.optString("brand", ""),
+                genesis = t.optString("genesis", "")
+            )
+        }
+    }
+    return AdomaticUiConfig(
+        footerVisible = obj.optBoolean("footerVisible", true),
+        showDivider = obj.optBoolean("showDivider", true),
+        dividerHeight = obj.optDouble("dividerHeight", 0.6).toFloat().coerceIn(0.3f, 3.0f),
+        dividerInsetH = obj.optDouble("dividerInsetH", 8.0).toFloat().coerceIn(0f, 24.0f),
+        footerPaddingH = obj.optDouble("footerPaddingH", 8.0).toFloat().coerceIn(2.0f, 24.0f),
+        footerPaddingTop = obj.optDouble("footerPaddingTop", 2.5).toFloat().coerceIn(0.5f, 16.0f),
+        footerPaddingBottom = obj.optDouble("footerPaddingBottom", 3.0).toFloat().coerceIn(0.5f, 16.0f),
+        poweredPrefix = if (obj.has("poweredPrefix")) obj.optString("poweredPrefix", "Powered by ") else "Powered by ",
+        poweredBrand = obj.optString("poweredBrand", "ad-o-matic").ifBlank { "ad-o-matic" },
+        poweredPrefixSize = obj.optDouble("poweredPrefixSize", 6.8).toFloat().coerceIn(5.0f, 14.0f),
+        poweredBrandSize = obj.optDouble("poweredBrandSize", 8.8).toFloat().coerceIn(6.0f, 18.0f),
+        genesisLabel = obj.optString("genesisLabel", "Genesis Member").ifBlank { "Genesis Member" },
+        genesisFontSize = obj.optDouble("genesisFontSize", 7.8).toFloat().coerceIn(5.0f, 16.0f),
+        genesisLetterSpacing = obj.optDouble("genesisLetterSpacing", 0.35).toFloat().coerceIn(0f, 2.0f),
+        crownWidth = obj.optDouble("crownWidth", 9.0).toFloat().coerceIn(5.0f, 20.0f),
+        crownHeight = obj.optDouble("crownHeight", 7.5).toFloat().coerceIn(4.0f, 18.0f),
+        crownGap = obj.optDouble("crownGap", 3.0).toFloat().coerceIn(1.0f, 12.0f),
+        showCrown = obj.optBoolean("showCrown", true),
+        themes = themeMap
+    )
+}
+
 data class HouseAd(
     val campaignId: String? = null,
     val appId: String,
@@ -101,12 +195,15 @@ data class HouseAd(
     val fallbackType: String = "NONE",
     val admobUnitId: String? = null,
     val active: Boolean = true,
+    val capReached: Boolean = false,
+    val recheckAfterSeconds: Int = 60,
     val adBadge: String = "AD",
     val installCta: String = "Install",
     val reportTitle: String = "Report Ad",
     val reportPrompt: String = "Report this ad for inappropriate content or a broken link?",
     val cancelLabel: String = "Cancel",
-    val reportLabel: String = "Report"
+    val reportLabel: String = "Report",
+    val uiConfig: AdomaticUiConfig = AdomaticUiConfig()
 )
 
 private object AdomaticEndpointResolver {
@@ -181,7 +278,9 @@ class HouseAdManager(
     val buildBannerText: String = "",
     val buildBannerImageUrl: String? = null,
     val targetAudience: String = "",
-    val developerId: String? = null
+    val developerId: String? = null,
+    val fallbackAdmobUnitId: String? = null,
+    val hasFallback: Boolean = false
 ) {
     private val scope = CoroutineScope(Dispatchers.IO)
     private val _currentAd = MutableStateFlow<HouseAd?>(null)
@@ -285,6 +384,8 @@ class HouseAdManager(
                     if (!lastCampaignId.isNullOrBlank()) append("&excludeCampaignId=${URLEncoder.encode(lastCampaignId, "UTF-8")}")
                     if (targetAudience.isNotBlank()) append("&targetAudience=${URLEncoder.encode(targetAudience.trim(), "UTF-8")}")
                     if (!developerId.isNullOrBlank()) append("&developerId=${URLEncoder.encode(developerId, "UTF-8")}")
+                    if (hasFallback) append("&hasFallback=1")
+                    if (!fallbackAdmobUnitId.isNullOrBlank()) append("&fallbackAdmobUnitId=${URLEncoder.encode(fallbackAdmobUnitId.trim(), "UTF-8")}")
                 }
                 val conn = AdomaticEndpointResolver.openRequest(
                     customBase = customServerUrl,
@@ -297,7 +398,11 @@ class HouseAdManager(
                     val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                     val fallbackType = json.optString("fallbackType", "NONE")
                     val admobId = json.optString("admobUnitId", "").takeIf { it.isNotBlank() && it != "null" }
+                    val capReachedFlag = json.optBoolean("capReached", false)
+                    val hideSlotFlag = json.optBoolean("hideSlot", false)
+                    val recheckSec = json.optInt("recheckAfterSeconds", 60).coerceIn(15, 300)
                     val uiStrings = json.optJSONObject("uiStrings")
+                    val uiConfig = parseUiConfig(json.optJSONObject("uiConfig"))
                     if (!json.isNull("ad") && json.has("ad")) {
                         val adObj = json.getJSONObject("ad")
                         val nonce = json.optString("nonce", "").takeIf { it.isNotBlank() && it != "null" }
@@ -320,15 +425,19 @@ class HouseAdManager(
                             isGenesisMember = adObj.optBoolean("isGenesisMember", false),
                             fallbackType = fallbackType,
                             admobUnitId = admobId,
+                            active = true,
+                            capReached = false,
+                            recheckAfterSeconds = recheckSec,
                             adBadge = uiStrings?.optString("adBadge", "AD")?.takeIf { it.isNotBlank() } ?: "AD",
                             installCta = uiStrings?.optString("installCta", "Install")?.takeIf { it.isNotBlank() } ?: "Install",
                             reportTitle = uiStrings?.optString("reportTitle", "Report Ad")?.takeIf { it.isNotBlank() } ?: "Report Ad",
                             reportPrompt = uiStrings?.optString("reportPrompt", "Report this ad for inappropriate content or a broken link?")?.takeIf { it.isNotBlank() }
                                 ?: "Report this ad for inappropriate content or a broken link?",
                             cancelLabel = uiStrings?.optString("cancelBtn", "Cancel")?.takeIf { it.isNotBlank() } ?: "Cancel",
-                            reportLabel = uiStrings?.optString("confirmReportBtn", "Report")?.takeIf { it.isNotBlank() } ?: "Report"
+                            reportLabel = uiStrings?.optString("confirmReportBtn", "Report")?.takeIf { it.isNotBlank() } ?: "Report",
+                            uiConfig = uiConfig
                         )
-                    } else if (json.optBoolean("capReached", false) || json.optBoolean("hideSlot", false)) {
+                    } else if (capReachedFlag || hideSlotFlag || fallbackType == "CLEAN_UI_HIDE" || fallbackType == "ADMOB_MEDIATION") {
                         _currentAd.value = HouseAd(
                             appId = hostPackageName,
                             title = "",
@@ -336,8 +445,10 @@ class HouseAdManager(
                             iconUrl = "",
                             storeUrl = "",
                             fallbackType = fallbackType,
-                            admobUnitId = admobId,
-                            active = false
+                            admobUnitId = admobId ?: fallbackAdmobUnitId,
+                            active = false,
+                            capReached = true,
+                            recheckAfterSeconds = recheckSec
                         )
                     }
                 }
@@ -496,6 +607,126 @@ private fun GenesisCrownMark(modifier: Modifier = Modifier) {
     }
 }
 
+private data class AdomaticThemePalette(
+    val surfaceBg: Color,
+    val borderCol: Color,
+    val inkPrimary: Color,
+    val inkSecondary: Color,
+    val ctaBg: Color,
+    val hairline: Color,
+    val prefixCol: Color,
+    val brandCol: Color,
+    val genesisCol: Color
+)
+
+private fun resolveAdomaticThemePalette(
+    bannerTheme: String,
+    systemDark: Boolean,
+    uiConfig: AdomaticUiConfig
+): AdomaticThemePalette {
+    val isDarkTheme = systemDark || bannerTheme == "modern_dark"
+    val fallback = when {
+        bannerTheme == "modern_dark" -> AdomaticThemePalette(
+            surfaceBg = Color(0xFF16181B),
+            borderCol = Color(0xFF2A2D33),
+            inkPrimary = Color(0xFFEDEDEB),
+            inkSecondary = Color(0xFF989CA4),
+            ctaBg = Color(0xFF2563EB),
+            hairline = Color(0x47FFFFFF),
+            prefixCol = Color(0xFF8B929C),
+            brandCol = Color(0xFFA7AEB8),
+            genesisCol = Color(0xFFAEB5BF)
+        )
+        bannerTheme == "modern_blue" && systemDark -> AdomaticThemePalette(
+            surfaceBg = Color(0xFF0F172A),
+            borderCol = Color(0xFF1E3A5F),
+            inkPrimary = Color(0xFFF1F5F9),
+            inkSecondary = Color(0xFF94A3B8),
+            ctaBg = Color(0xFF38BDF8),
+            hairline = Color(0x4794A3B8),
+            prefixCol = Color(0xFF8EA0B5),
+            brandCol = Color(0xFFAEBFD2),
+            genesisCol = Color(0xFFB6C4D4)
+        )
+        bannerTheme == "modern_blue" -> AdomaticThemePalette(
+            surfaceBg = Color(0xFFF8FAFF),
+            borderCol = Color(0xFFBFDBFE),
+            inkPrimary = Color(0xFF0F172A),
+            inkSecondary = Color(0xFF475569),
+            ctaBg = Color(0xFF2563EB),
+            hairline = Color(0x2E1E40AF),
+            prefixCol = Color(0xFF64748B),
+            brandCol = Color(0xFF334155),
+            genesisCol = Color(0xFF334155)
+        )
+        bannerTheme == "modern_emerald" && systemDark -> AdomaticThemePalette(
+            surfaceBg = Color(0xFF0B1F19),
+            borderCol = Color(0xFF14533C),
+            inkPrimary = Color(0xFFECFDF5),
+            inkSecondary = Color(0xFF86C5B0),
+            ctaBg = Color(0xFF10B981),
+            hairline = Color(0x3D86EFAC),
+            prefixCol = Color(0xFF7EB3A0),
+            brandCol = Color(0xFF9ECAC0),
+            genesisCol = Color(0xFFA7D1C6)
+        )
+        bannerTheme == "modern_emerald" -> AdomaticThemePalette(
+            surfaceBg = Color(0xFFF0FDF4),
+            borderCol = Color(0xFF86EFAC),
+            inkPrimary = Color(0xFF064E3B),
+            inkSecondary = Color(0xFF065F46),
+            ctaBg = Color(0xFF059669),
+            hairline = Color(0x2E064E3B),
+            prefixCol = Color(0xFF3B7A67),
+            brandCol = Color(0xFF065F46),
+            genesisCol = Color(0xFF065F46)
+        )
+        isDarkTheme -> AdomaticThemePalette(
+            surfaceBg = Color(0xFF16181B),
+            borderCol = Color(0xFF2A2D33),
+            inkPrimary = Color(0xFFEDEDEB),
+            inkSecondary = Color(0xFF989CA4),
+            ctaBg = Color(0xFF2563EB),
+            hairline = Color(0x47FFFFFF),
+            prefixCol = Color(0xFF8B929C),
+            brandCol = Color(0xFFA7AEB8),
+            genesisCol = Color(0xFFAEB5BF)
+        )
+        else -> AdomaticThemePalette(
+            surfaceBg = Color(0xFFFFFFFF),
+            borderCol = Color(0xFFE2E8F0),
+            inkPrimary = Color(0xFF0F172A),
+            inkSecondary = Color(0xFF475569),
+            ctaBg = Color(0xFF01875F),
+            hairline = Color(0x290F172A),
+            prefixCol = Color(0xFF64748B),
+            brandCol = Color(0xFF475569),
+            genesisCol = Color(0xFF475569)
+        )
+    }
+    val themeKey = when {
+        bannerTheme == "modern_dark" -> "dark"
+        bannerTheme == "modern_blue" && systemDark -> "modern_blue_dark"
+        bannerTheme == "modern_blue" -> "modern_blue_light"
+        bannerTheme == "modern_emerald" && systemDark -> "modern_emerald_dark"
+        bannerTheme == "modern_emerald" -> "modern_emerald_light"
+        isDarkTheme -> "dark"
+        else -> "light"
+    }
+    val ov = uiConfig.themes[themeKey] ?: return fallback
+    return AdomaticThemePalette(
+        surfaceBg = parseHexColorOr(ov.surfaceBg, fallback.surfaceBg),
+        borderCol = parseHexColorOr(ov.borderCol, fallback.borderCol),
+        inkPrimary = parseHexColorOr(ov.inkPrimary, fallback.inkPrimary),
+        inkSecondary = parseHexColorOr(ov.inkSecondary, fallback.inkSecondary),
+        ctaBg = parseHexColorOr(ov.ctaBg, fallback.ctaBg),
+        hairline = parseHexColorOr(ov.divider, fallback.hairline).copy(alpha = ov.dividerAlpha.coerceIn(0f, 1f)),
+        prefixCol = parseHexColorOr(ov.prefix, fallback.prefixCol),
+        brandCol = parseHexColorOr(ov.brand, fallback.brandCol),
+        genesisCol = parseHexColorOr(ov.genesis, fallback.genesisCol)
+    )
+}
+
 @Composable
 fun HouseAdBanner(
     modifier: Modifier = Modifier,
@@ -505,32 +736,59 @@ fun HouseAdBanner(
     bannerHeightDp: Int = 60,
     targetAudience: String = "",
     developerId: String? = null,
-    apiKey: String = "auto"
+    apiKey: String = "auto",
+    fallbackAdmobUnitId: String? = null,
+    fallbackContent: (@Composable (admobUnitId: String?) -> Unit)? = null,
+    onFallbackStateChanged: ((inFallback: Boolean, admobUnitId: String?, reason: String?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val rootView = LocalView.current
+    val hasConfiguredFallback = fallbackContent != null || !fallbackAdmobUnitId.isNullOrBlank()
 
-    val manager = remember(apiKey, bannerText, bannerImageUrl, targetAudience, developerId) {
+    val manager = remember(apiKey, bannerText, bannerImageUrl, targetAudience, developerId, fallbackAdmobUnitId, hasConfiguredFallback) {
         HouseAdManager(
             context = appContext,
             apiKey = apiKey,
             buildBannerText = bannerText,
             buildBannerImageUrl = bannerImageUrl,
             targetAudience = targetAudience,
-            developerId = developerId
+            developerId = developerId,
+            fallbackAdmobUnitId = fallbackAdmobUnitId,
+            hasFallback = hasConfiguredFallback
         )
     }
 
     val currentAd by manager.currentAd.collectAsState()
     val ad = currentAd ?: manager.getBuildEmbeddedSelfAd()
+    val inFallback = !ad.active || ad.fallbackType == "CLEAN_UI_HIDE" || (ad.fallbackType == "ADMOB_MEDIATION" && (ad.capReached || fallbackContent != null))
+    var wasInFallback by remember { mutableStateOf(false) }
 
-    if (ad.fallbackType == "CLEAN_UI_HIDE" || !ad.active) {
-        LaunchedEffect(ad.fallbackType) {
-            delay(60000L)
-            manager.loadNextAd()
+    LaunchedEffect(inFallback, ad.admobUnitId, ad.fallbackType) {
+        if (inFallback || wasInFallback) {
+            onFallbackStateChanged?.invoke(
+                inFallback,
+                ad.admobUnitId ?: fallbackAdmobUnitId,
+                if (inFallback) ad.fallbackType else "RESUMED"
+            )
+        }
+        wasInFallback = inFallback
+    }
+
+    if (inFallback) {
+        LaunchedEffect(inFallback, ad.recheckAfterSeconds) {
+            val delayMs = ad.recheckAfterSeconds.coerceIn(15, 300) * 1000L
+            while (true) {
+                delay(delayMs)
+                manager.loadNextAd()
+            }
+        }
+        if (ad.fallbackType == "ADMOB_MEDIATION" && fallbackContent != null) {
+            Box(modifier = modifier.fillMaxWidth()) {
+                fallbackContent(ad.admobUnitId ?: fallbackAdmobUnitId)
+            }
         }
         return
     }
@@ -592,248 +850,287 @@ fun HouseAdBanner(
         )
     }
 
-    val isDark = isSystemInDarkTheme() || ad.bannerTheme == "modern_dark"
-    val surfaceBg = if (isDark) Color(0xFF16181B) else Color(0xFFFFFFFF)
-    val borderCol = if (isDark) Color(0xFF2A2D33) else Color(0xFFE2E8F0)
-    val inkPrimary = if (isDark) Color(0xFFEDEDEB) else Color(0xFF0F172A)
-    val inkSecondary = if (isDark) Color(0xFF989CA4) else Color(0xFF475569)
-    val ctaBg = if (isDark) Color(0xFF2563EB) else Color(0xFF01875F)
+    val uiCfg = ad.uiConfig
+    val palette = resolveAdomaticThemePalette(ad.bannerTheme, isSystemInDarkTheme(), uiCfg)
+    val surfaceBg = palette.surfaceBg
+    val borderCol = palette.borderCol
+    val inkPrimary = palette.inkPrimary
+    val inkSecondary = palette.inkSecondary
+    val ctaBg = palette.ctaBg
     val clampedHeight = bannerHeightDp.coerceIn(50, 120)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                if (!coords.isAttached) {
-                    isVisibleOnScreen = false
-                    return@onGloballyPositioned
-                }
-                val wPx = coords.size.width.toFloat()
-                val hPx = coords.size.height.toFloat()
-                val minW = with(density) { 200.dp.toPx() }
-                val minH = with(density) { 36.dp.toPx() }
-                if (wPx < minW || hPx < minH) {
-                    isVisibleOnScreen = false
-                    return@onGloballyPositioned
-                }
-                val b = coords.boundsInWindow()
-                val visW = (b.right - b.left).coerceAtLeast(0f)
-                val visH = (b.bottom - b.top).coerceAtLeast(0f)
-                val ratio = if (wPx * hPx > 0f) (visW * visH) / (wPx * hPx) else 0f
-                renderedW = with(density) { wPx.toDp().value }
-                renderedH = with(density) { hPx.toDp().value }
-                renderedRatio = ratio
-                isVisibleOnScreen = ratio >= 0.50f
-            }
-            .clip(RoundedCornerShape(8.dp))
-            .background(surfaceBg)
-            .border(1.dp, borderCol, RoundedCornerShape(8.dp))
-            .clickable {
-                val safeStoreUri = resolveLockedAndroidStoreUri(ad.appId, ad.storeUrl)
-                if (safeStoreUri != null) {
-                    manager.recordClick()
-                    try {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, safeStoreUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    } catch (_: Exception) {}
-                }
-            }
-    ) {
-        Crossfade(targetState = ad, label = "AdomaticCrossfade") { target ->
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (customBannerBitmap != null) {
-                    val resolvedScale = if (bannerImageFit.equals("contain", ignoreCase = true)) {
-                        ContentScale.Fit
-                    } else {
-                        ContentScale.Crop
+    Column(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    if (!coords.isAttached) {
+                        isVisibleOnScreen = false
+                        return@onGloballyPositioned
                     }
-                    Image(
-                        bitmap = customBannerBitmap!!,
-                        contentDescription = target.title,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(clampedHeight.dp)
-                            .background(surfaceBg),
-                        contentScale = resolvedScale
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "ad-o-matic",
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.25.sp,
-                            color = inkSecondary.copy(alpha = 0.65f)
-                        )
-                        if (target.isGenesisMember) {
-                            GenesisMemberBadgeRow(
-                                textColor = inkPrimary.copy(alpha = 0.70f),
-                                onClick = {
-                                    try {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(manager.activeGenesisUrl()))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    } catch (_: Exception) {}
-                                }
-                            )
+                    val wPx = coords.size.width.toFloat()
+                    val hPx = coords.size.height.toFloat()
+                    val minW = with(density) { 200.dp.toPx() }
+                    val minH = with(density) { 36.dp.toPx() }
+                    if (wPx < minW || hPx < minH) {
+                        isVisibleOnScreen = false
+                        return@onGloballyPositioned
+                    }
+                    val b = coords.boundsInWindow()
+                    val visW = (b.right - b.left).coerceAtLeast(0f)
+                    val visH = (b.bottom - b.top).coerceAtLeast(0f)
+                    val ratio = if (wPx * hPx > 0f) (visW * visH) / (wPx * hPx) else 0f
+                    renderedW = with(density) { wPx.toDp().value }
+                    renderedH = with(density) { hPx.toDp().value }
+                    renderedRatio = ratio
+                    isVisibleOnScreen = ratio >= 0.50f
+                }
+                .clip(RoundedCornerShape(8.dp))
+                .background(surfaceBg)
+                .border(1.dp, borderCol, RoundedCornerShape(8.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val safeStoreUri = resolveLockedAndroidStoreUri(ad.appId, ad.storeUrl)
+                        if (safeStoreUri != null) {
+                            manager.recordClick()
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, safeStoreUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            } catch (_: Exception) {}
                         }
                     }
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 6.dp)
-                    ) {
-                        if (iconBitmap != null) {
+            ) {
+                Crossfade(targetState = ad, label = "AdomaticCrossfade") { target ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (customBannerBitmap != null) {
+                            val resolvedScale = if (bannerImageFit.equals("contain", ignoreCase = true)) {
+                                ContentScale.Fit
+                            } else {
+                                ContentScale.Crop
+                            }
                             Image(
-                                bitmap = iconBitmap!!,
+                                bitmap = customBannerBitmap!!,
                                 contentDescription = target.title,
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                                contentScale = ContentScale.Crop
+                                    .fillMaxWidth()
+                                    .height(clampedHeight.dp)
+                                    .background(surfaceBg),
+                                contentScale = resolvedScale
                             )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
+                        } else {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(end = 14.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(inkSecondary.copy(alpha = 0.08f), RoundedCornerShape(3.dp))
-                                        .border(0.6.dp, inkSecondary.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
-                                        .padding(horizontal = 4.dp, vertical = 0.5.dp)
-                                ) {
-                                    Text(
-                                        text = target.adBadge,
-                                        fontSize = 7.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 0.4.sp,
-                                        color = inkSecondary.copy(alpha = 0.85f),
-                                        lineHeight = 9.sp
-                                    )
-                                }
-                                Text(
-                                    text = target.title,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 14.sp
-                                )
-                            }
-                            if (target.description.isNotBlank()) {
-                                Text(
-                                    text = target.description,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 13.sp
-                                )
-                            }
-                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 1.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .heightIn(min = 54.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                Text(
-                                    text = "ad-o-matic",
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    letterSpacing = 0.25.sp,
-                                    color = inkSecondary.copy(alpha = 0.65f)
-                                )
-                                if (target.isGenesisMember) {
-                                    GenesisMemberBadgeRow(
-                                        textColor = inkPrimary.copy(alpha = 0.70f),
-                                        onClick = {
-                                            try {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(manager.activeGenesisUrl()))
-                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                )
-                                            } catch (_: Exception) {}
+                                if (iconBitmap != null) {
+                                    Image(
+                                        bitmap = iconBitmap!!,
+                                        contentDescription = target.title,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(end = 14.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .background(inkSecondary.copy(alpha = 0.08f), RoundedCornerShape(3.dp))
+                                                .border(0.6.dp, inkSecondary.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
+                                                .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                        ) {
+                                            Text(
+                                                text = target.adBadge,
+                                                fontSize = 7.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = 0.4.sp,
+                                                color = inkSecondary.copy(alpha = 0.85f),
+                                                lineHeight = 9.sp
+                                            )
                                         }
+                                        Text(
+                                            text = target.title,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            lineHeight = 14.sp
+                                        )
+                                    }
+                                    if (target.description.isNotBlank()) {
+                                        Text(
+                                            text = target.description,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = inkSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            lineHeight = 13.sp
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = ctaBg,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = target.installCta,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
                             }
-                        }
-                        Surface(
-                            color = ctaBg,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Text(
-                                text = target.installCta,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
                         }
                     }
                 }
-            }
-        }
 
-        // Discreet corner info/report control
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(18.dp)
-                .clickable { showReport = true }
-        ) {
-            Text(
-                text = "i",
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Serif,
-                fontStyle = FontStyle.Italic,
-                fontWeight = FontWeight.Bold,
-                color = inkSecondary.copy(alpha = 0.45f)
-            )
+                // Discreet corner info/report control
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(18.dp)
+                        .clickable { showReport = true }
+                ) {
+                    Text(
+                        text = "i",
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Serif,
+                        fontStyle = FontStyle.Italic,
+                        fontWeight = FontWeight.Bold,
+                        color = inkSecondary.copy(alpha = 0.45f)
+                    )
+                }
+            }
+
+            if (uiCfg.footerVisible && uiCfg.showDivider) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = uiCfg.dividerInsetH.dp)
+                        .height(uiCfg.dividerHeight.dp)
+                        .background(palette.hairline)
+                )
+            }
+
+            if (uiCfg.footerVisible) {
+                AdomaticAttributionFooterRow(
+                    palette = palette,
+                    uiConfig = uiCfg,
+                    isGenesisMember = ad.isGenesisMember,
+                    onPoweredClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://ad-o-matic.com/"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {}
+                    },
+                    onGenesisClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(manager.activeGenesisUrl()))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {}
+                    }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun GenesisMemberBadgeRow(
-    textColor: Color,
-    onClick: () -> Unit
+private fun AdomaticAttributionFooterRow(
+    palette: AdomaticThemePalette,
+    uiConfig: AdomaticUiConfig,
+    isGenesisMember: Boolean,
+    onPoweredClick: () -> Unit,
+    onGenesisClick: () -> Unit
 ) {
+    val prefixColor = palette.prefixCol
+    val brandColor = palette.brandCol
+    val genesisColor = palette.genesisCol
+
     Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = uiConfig.footerPaddingH.dp,
+                end = uiConfig.footerPaddingH.dp,
+                top = uiConfig.footerPaddingTop.dp,
+                bottom = uiConfig.footerPaddingBottom.dp
+            ),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Genesis Member",
-            fontSize = 8.sp,
-            fontFamily = FontFamily.SansSerif,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.3.sp,
-            color = textColor,
-            lineHeight = 9.sp
+            text = buildAnnotatedString {
+                withStyle(
+                    SpanStyle(
+                        fontSize = uiConfig.poweredPrefixSize.sp,
+                        fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.1.sp,
+                        color = prefixColor
+                    )
+                ) {
+                    append(uiConfig.poweredPrefix)
+                }
+                withStyle(
+                    SpanStyle(
+                        fontSize = uiConfig.poweredBrandSize.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.1.sp,
+                        color = brandColor
+                    )
+                ) {
+                    append(uiConfig.poweredBrand)
+                }
+            },
+            lineHeight = (uiConfig.poweredBrandSize + 1f).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clickable(onClick = onPoweredClick)
         )
-        GenesisCrownMark(modifier = Modifier.size(10.5.dp, 9.dp))
+        if (isGenesisMember) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(uiConfig.crownGap.dp),
+                modifier = Modifier.clickable(onClick = onGenesisClick)
+            ) {
+                Text(
+                    text = uiConfig.genesisLabel,
+                    fontSize = uiConfig.genesisFontSize.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = uiConfig.genesisLetterSpacing.sp,
+                    color = genesisColor,
+                    lineHeight = (uiConfig.genesisFontSize + 1.2f).sp
+                )
+                if (uiConfig.showCrown) {
+                    GenesisCrownMark(modifier = Modifier.size(uiConfig.crownWidth.dp, uiConfig.crownHeight.dp))
+                }
+            }
+        }
     }
 }

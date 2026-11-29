@@ -12,8 +12,9 @@
 
 - **Zero ad spend, zero signup forms, zero API keys, and zero user tracking** (no IDFA, no GAID, no cookies, no GDPR consent popups).
 - **Anti-Scam Immutable Store Link Lock:** Banner destination links **cannot** be customized or redirected to external websites, URL shorteners, or other apps — every ad click is locked on both server and client SDKs to open **only** the advertised app's own official Google Play or Apple App Store download page.
-- **Free App Visibility in 1 Line (`HouseAdBanner`):** Drop a single zero-dependency source file into Android (Jetpack Compose), iOS (SwiftUI), Flutter, React Native, or Hybrid WebView. Once your app completes its 7-day Self-Preview Test Period and goes live on Google Play or the Apple App Store, your banner rotates automatically across audience-matched peer apps.
-- **Genesis Member Spots (First 50 Verified Published Apps):** The first 50 store-verified apps receive permanent founding priority in P2P rotation and a permanent directory listing (max 3 Genesis spots per developer).
+- **Free App Visibility in 1 Line (`HouseAdBanner`):** Drop a single zero-dependency source file (or add via SwiftPM / Flutter git package) for Android (Jetpack Compose), iOS (SwiftUI), Flutter, React Native, or Hybrid WebView. Once store-verified, your banner enters live audience-matched P2P rotation automatically after its Self-Preview window (**24-hour fast-track for the first 15 verified AI-approved Genesis apps**, 7 days standard).
+- **Automatic AdMob / Custom Fallback (`25,000` Cap Protection):** High-traffic apps never waste ad inventory if they outpace early pool liquidity — attach an optional fallback slot or `fallbackAdmobUnitId` to switch seamlessly when hitting the `25,000` balance cap and automatically return once balance drains below `85%` (`21,250`).
+- **Genesis Member Spots (First 50 Verified Published Apps):** The first 50 store-verified apps receive permanent founding priority in P2P rotation, extra boost visibility, and a permanent directory listing (max 3 Genesis spots per developer).
 
 ---
 
@@ -98,11 +99,13 @@ HouseAdBanner(
 )
 ```
 
-### iOS (SwiftUI)
+### iOS (SwiftUI / Swift Package Manager)
 
-Drop [`sdk/HouseAdBanner.swift`](./sdk/HouseAdBanner.swift) (`https://ad-o-matic.com/sdk/HouseAdBanner.swift`) into your Xcode target and add 1 line:
+Add via Swift Package Manager (`https://github.com/ad-o-matic/ad-o-matic-sdk`, product `AdomaticBanner`, iOS 15+) or drop [`sdk/HouseAdBanner.swift`](./sdk/HouseAdBanner.swift) (`https://ad-o-matic.com/sdk/HouseAdBanner.swift`) into your Xcode target:
 
 ```swift
+import AdomaticBanner // omit if using single-file drop-in
+
 HouseAdBanner(
     bannerText: "Stargazing & telescope planner",
     targetAudience: "amateur astronomers, stargazing, telescope owners, astrophotography"
@@ -111,11 +114,19 @@ HouseAdBanner(
 
 ### Flutter (Android & iOS)
 
-Drop [`sdk/HouseAdBanner.dart`](./sdk/HouseAdBanner.dart) (`https://ad-o-matic.com/sdk/HouseAdBanner.dart`) into `lib/widgets/house_ad_banner.dart` and add 1 line:
+Drop [`sdk/HouseAdBanner.dart`](./sdk/HouseAdBanner.dart) (`https://ad-o-matic.com/sdk/HouseAdBanner.dart`) into `lib/widgets/house_ad_banner.dart`, or add [`packages/adomatic_banner`](./packages/adomatic_banner) in `pubspec.yaml`:
+
+```yaml
+dependencies:
+  adomatic_banner:
+    git:
+      url: https://github.com/ad-o-matic/ad-o-matic-sdk.git
+      path: packages/adomatic_banner
+```
 
 ```dart
 const HouseAdBanner(
-    packageName: 'com.acme.invoicer',
+    packageName: 'io.studio.invoicer',
     bannerText: 'Fast invoicing for freelancers',
     targetAudience: 'freelancers, solo founders, small businesses, invoicing, 25-44',
 )
@@ -123,14 +134,28 @@ const HouseAdBanner(
 
 ### React Native / Expo
 
-Drop [`sdk/HouseAdBanner.tsx`](./sdk/HouseAdBanner.tsx) (`https://ad-o-matic.com/sdk/HouseAdBanner.tsx`) into `src/components/HouseAdBanner.tsx` and add 1 line:
+Drop [`sdk/HouseAdBanner.tsx`](./sdk/HouseAdBanner.tsx) (`https://ad-o-matic.com/sdk/HouseAdBanner.tsx`) into `src/components/HouseAdBanner.tsx` (or check [`packages/adomatic-react-native`](./packages/adomatic-react-native)) and add 1 line:
 
 ```tsx
 <HouseAdBanner
-    appId="com.acme.invoicer"
+    appId="io.studio.invoicer"
     bannerText="Fast invoicing for freelancers"
     targetAudience="freelancers, solo founders, small businesses, invoicing, 25-44"
 />
+```
+
+### Optional Cap-Overflow AdMob / Custom Fallback (All SDKs, v5.9+)
+
+Protect high-traffic apps from unpaid ad slots when hitting the `25,000` balance cap (automatically resumes P2P once balance drops below `21,250`):
+
+```kotlin
+// Android Jetpack Compose example (similar parameters in SwiftUI, Flutter, React Native & ad-widget.js)
+HouseAdBanner(
+    bannerText = "Offline hiking & topo trail maps",
+    targetAudience = "hikers, trail runners, outdoor navigation, 18-44",
+    fallbackAdmobUnitId = "ca-app-pub-xxxxxxxxxxxxxxxx/xxxxxxxxxx",
+    fallbackContent = { admobUnitId -> YourAdMobBannerView(admobUnitId) }
+)
 ```
 
 ### WebView / Capacitor / Hybrid HTML

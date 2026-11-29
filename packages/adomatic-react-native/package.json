@@ -1,0 +1,35 @@
+{
+  "name": "adomatic-react-native",
+  "version": "5.9.0",
+  "description": "Zero-dependency 1-line P2P mobile app cross-promotion banner SDK (HouseAdBanner) for React Native and Expo with automatic AdMob cap-overflow fallback.",
+  "main": "index.tsx",
+  "types": "index.tsx",
+  "files": [
+    "index.tsx",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ad-o-matic/ad-o-matic-sdk.git",
+    "directory": "packages/adomatic-react-native"
+  },
+  "homepage": "https://ad-o-matic.com",
+  "keywords": [
+    "react-native",
+    "expo",
+    "ad-o-matic",
+    "cross-promotion",
+    "house-ads",
+    "indie-dev",
+    "zero-tracking",
+    "admob-fallback",
+    "android",
+    "ios"
+  ],
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-native": ">=0.72.0"
+  },
+  "license": "MIT"
+}
