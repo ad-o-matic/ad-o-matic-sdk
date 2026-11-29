@@ -2,6 +2,8 @@
 
 [![Ad-o-matic Genesis](https://ad-o-matic.com/badge/genesis.svg)](https://ad-o-matic.com)
 [![Zero-Tracking P2P](https://ad-o-matic.com/badge/zero-tracking.svg)](https://ad-o-matic.com/privacy.html)
+[![pub package](https://img.shields.io/pub/v/adomatic_banner.svg)](https://pub.dev/packages/adomatic_banner)
+[![npm version](https://img.shields.io/npm/v/adomatic-react-native.svg)](https://www.npmjs.com/package/adomatic-react-native)
 [![Official MCP Registry](https://img.shields.io/badge/MCP%20Registry-com.ad--o--matic%2Fadomatic-000080)](https://registry.modelcontextprotocol.io/v0.1/servers?search=ad-o-matic)
 [![Ad-o-matic MCP connector](https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic/badges/score.svg)](https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic)
 [![ad-o-matic/ad-o-matic-sdk MCP server](https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk/badges/score.svg)](https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk)
@@ -12,7 +14,7 @@
 
 - **Zero ad spend, zero signup forms, zero API keys, and zero user tracking** (no IDFA, no GAID, no cookies, no GDPR consent popups).
 - **Anti-Scam Immutable Store Link Lock:** Banner destination links **cannot** be customized or redirected to external websites, URL shorteners, or other apps — every ad click is locked on both server and client SDKs to open **only** the advertised app's own official Google Play or Apple App Store download page.
-- **Free App Visibility in 1 Line (`HouseAdBanner`):** Drop a single zero-dependency source file (or add via SwiftPM / Flutter git package) for Android (Jetpack Compose), iOS (SwiftUI), Flutter, React Native, or Hybrid WebView. Once store-verified, your banner enters live audience-matched P2P rotation automatically after its Self-Preview window (**24-hour fast-track for the first 15 verified AI-approved Genesis apps**, 7 days standard).
+- **Free App Visibility in 1 Line (`HouseAdBanner`):** Install via [`pub.dev`](https://pub.dev/packages/adomatic_banner) (`flutter pub add adomatic_banner`), [`npm`](https://www.npmjs.com/package/adomatic-react-native) (`npm install adomatic-react-native`), SwiftPM, or drop a single zero-dependency source file for Android (Jetpack Compose), iOS (SwiftUI), Flutter, React Native, or Hybrid WebView. Once store-verified, your banner enters live audience-matched P2P rotation automatically after its Self-Preview window (**24-hour fast-track for the first 15 verified AI-approved Genesis apps**, 7 days standard).
 - **Automatic AdMob / Custom Fallback (`25,000` Cap Protection):** High-traffic apps never waste ad inventory if they outpace early pool liquidity — attach an optional fallback slot or `fallbackAdmobUnitId` to switch seamlessly when hitting the `25,000` balance cap and automatically return once balance drains below `85%` (`21,250`).
 - **Genesis Member Spots (First 50 Verified Published Apps):** The first 50 store-verified apps receive permanent founding priority in P2P rotation, extra boost visibility, and a permanent directory listing (max 3 Genesis spots per developer).
 
@@ -114,17 +116,15 @@ HouseAdBanner(
 
 ### Flutter (Android & iOS)
 
-Drop [`sdk/HouseAdBanner.dart`](./sdk/HouseAdBanner.dart) (`https://ad-o-matic.com/sdk/HouseAdBanner.dart`) into `lib/widgets/house_ad_banner.dart`, or add [`packages/adomatic_banner`](./packages/adomatic_banner) in `pubspec.yaml`:
+Install from [pub.dev (`adomatic_banner`)](https://pub.dev/packages/adomatic_banner) or drop [`sdk/HouseAdBanner.dart`](./sdk/HouseAdBanner.dart) (`https://ad-o-matic.com/sdk/HouseAdBanner.dart`) into `lib/widgets/house_ad_banner.dart`:
 
-```yaml
-dependencies:
-  adomatic_banner:
-    git:
-      url: https://github.com/ad-o-matic/ad-o-matic-sdk.git
-      path: packages/adomatic_banner
+```bash
+flutter pub add adomatic_banner
 ```
 
 ```dart
+import 'package:adomatic_banner/adomatic_banner.dart'; // or your local house_ad_banner.dart
+
 const HouseAdBanner(
     packageName: 'io.studio.invoicer',
     bannerText: 'Fast invoicing for freelancers',
@@ -134,9 +134,15 @@ const HouseAdBanner(
 
 ### React Native / Expo
 
-Drop [`sdk/HouseAdBanner.tsx`](./sdk/HouseAdBanner.tsx) (`https://ad-o-matic.com/sdk/HouseAdBanner.tsx`) into `src/components/HouseAdBanner.tsx` (or check [`packages/adomatic-react-native`](./packages/adomatic-react-native)) and add 1 line:
+Install from [npm (`adomatic-react-native`)](https://www.npmjs.com/package/adomatic-react-native) or drop [`sdk/HouseAdBanner.tsx`](./sdk/HouseAdBanner.tsx) (`https://ad-o-matic.com/sdk/HouseAdBanner.tsx`) into `src/components/HouseAdBanner.tsx`:
+
+```bash
+npm install adomatic-react-native
+```
 
 ```tsx
+import { HouseAdBanner } from 'adomatic-react-native'; // or ./components/HouseAdBanner
+
 <HouseAdBanner
     appId="io.studio.invoicer"
     bannerText="Fast invoicing for freelancers"
