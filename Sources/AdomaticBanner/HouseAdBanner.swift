@@ -141,8 +141,35 @@ public struct AdomaticBannerModel: Equatable {
     public var admobUnitId: String? = nil
     public var capReached: Bool = false
     public var recheckAfterSeconds: Int = 60
+    public var isSelfPreview: Bool = false
     public var uiConfig: AdomaticUiConfig = AdomaticUiConfig()
 }
+
+#if canImport(StoreKit) && os(iOS)
+private func extractHostAppIconAndDataUri() -> (UIImage?, String) {
+    guard let iconsDict = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any],
+          let primary = iconsDict["CFBundlePrimaryIcon"] as? [String: Any],
+          let files = primary["CFBundleIconFiles"] as? [String] else {
+        return (nil, "")
+    }
+    var foundImg: UIImage? = nil
+    for name in files.reversed() {
+        if let img = UIImage(named: name) {
+            foundImg = img
+            break
+        }
+    }
+    guard let srcImg = foundImg else { return (nil, "") }
+    let targetSize = CGSize(width: 64, height: 64)
+    let renderer = UIGraphicsImageRenderer(size: targetSize)
+    let scaled = renderer.image { _ in
+        srcImg.draw(in: CGRect(origin: .zero, size: targetSize))
+    }
+    guard let png = scaled.pngData() else { return (srcImg, "") }
+    let uri = "data:image/png;base64," + png.base64EncodedString()
+    return (srcImg, uri.count <= 75000 ? uri : "")
+}
+#endif
 
 @MainActor
 final class AdomaticBannerViewModel: ObservableObject {
@@ -152,6 +179,11 @@ final class AdomaticBannerViewModel: ObservableObject {
     private var reportNonce: String?
     private var lastCampaignId: String?
     private var wasInFallback = false
+    private var selfIconUploaded = false
+    private let hostIconDataUri: String
+    #if canImport(StoreKit) && os(iOS)
+    let hostIconImage: UIImage?
+    #endif
 
     let bannerText: String
     let bannerImageUrl: String?
@@ -195,6 +227,13 @@ final class AdomaticBannerViewModel: ObservableObject {
         #endif
 
         let defaultDesc = self.bannerText.isEmpty ? "Discover \(self.appName)" : self.bannerText
+        #if canImport(StoreKit) && os(iOS)
+        let (extractedImg, extractedUri) = extractHostAppIconAndDataUri()
+        self.hostIconImage = extractedImg
+        self.hostIconDataUri = extractedUri
+        #else
+        self.hostIconDataUri = ""
+        #endif
 
         self.ad = AdomaticBannerModel(
             campaignId: nil,
@@ -212,7 +251,8 @@ final class AdomaticBannerViewModel: ObservableObject {
             reportPrompt: "Report this ad for inappropriate content or a broken link?",
             cancelLabel: "Cancel",
             reportLabel: "Report",
-            active: true
+            active: true,
+            isSelfPreview: true
         )
     }
 
@@ -326,13 +366,24 @@ final class AdomaticBannerViewModel: ObservableObject {
         let uiStrings = root["uiStrings"] as? [String: Any]
         let uiConfig = parseUiConfig(root["uiConfig"] as? [String: Any])
         let rawCustomImg = (adObj["customBannerUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawIcon = ((adObj["iconUrl"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let adAppId = (adObj["appId"] as? String) ?? bundleId
+        let isPreview = ((adObj["isSelfPreview"] as? Bool) ?? (root["previewMode"] as? Bool) ?? false) || adAppId.caseInsensitiveCompare(bundleId) == .orderedSame
+        let resolvedIcon = rawIcon.hasPrefix("https") ? rawIcon : ""
+        let needsIcon = (root["needsAppIcon"] as? Bool) ?? false
+        if needsIcon && !selfIconUploaded && !hostIconDataUri.isEmpty {
+            selfIconUploaded = true
+            Task { [weak self] in
+                await self?.uploadSelfIcon()
+            }
+        }
 
         self.ad = AdomaticBannerModel(
             campaignId: cid,
-            appId: (adObj["appId"] as? String) ?? bundleId,
+            appId: adAppId,
             title: (adObj["title"] as? String) ?? appName,
             description: (adObj["description"] as? String) ?? "",
-            iconUrl: (adObj["iconUrl"] as? String) ?? "",
+            iconUrl: resolvedIcon,
             customBannerUrl: (rawCustomImg?.isEmpty == false) ? rawCustomImg : nil,
             storeUrl: (adObj["storeUrl"] as? String) ?? "https://apps.apple.com",
             bannerTheme: (adObj["bannerTheme"] as? String) ?? "modern_clean",
@@ -348,10 +399,23 @@ final class AdomaticBannerViewModel: ObservableObject {
             admobUnitId: admobId ?? self.fallbackAdmobUnitId,
             capReached: false,
             recheckAfterSeconds: recheckSec,
+            isSelfPreview: isPreview,
             uiConfig: uiConfig
         )
         let nowInFallback = (fallbackType == "ADMOB_MEDIATION" && hasFallback)
         notifyFallbackTransition(nowInFallback, self.ad.admobUnitId)
+    }
+
+    private func uploadSelfIcon() async {
+        guard !bundleId.isEmpty, !hostIconDataUri.isEmpty, hostIconDataUri.count <= 75000 else { return }
+        _ = await sendWithFailover(
+            path: "/api/v1/app/self-icon",
+            method: "POST",
+            jsonBody: [
+                "packageName": bundleId,
+                "iconDataUri": hostIconDataUri
+            ]
+        )
     }
 
     func verifyImpression() async {
@@ -728,6 +792,16 @@ public struct HouseAdBanner<FallbackContent: View>: View {
                                     }
                                     .frame(width: 40, height: 40)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                                } else {
+                                    #if canImport(StoreKit) && os(iOS)
+                                    if vm.ad.isSelfPreview, let localIcon = vm.hostIconImage {
+                                        Image(uiImage: localIcon)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 40, height: 40)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    }
+                                    #endif
                                 }
 
                                 VStack(alignment: .leading, spacing: 2) {

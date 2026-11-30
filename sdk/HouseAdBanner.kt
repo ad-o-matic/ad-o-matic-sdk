@@ -290,6 +290,7 @@ class HouseAdManager(
     private var activeImpressionNonce: String? = null
     private var activeReportNonce: String? = null
     private var lastCampaignId: String? = null
+    private var selfIconUploaded: Boolean = false
 
     private val hostPackageName: String = try { context.packageName ?: "" } catch (_: Exception) { "" }
     private val hostAppTitle: String = try {
@@ -412,12 +413,25 @@ class HouseAdManager(
                         val cid = adObj.optString("campaignId", "").takeIf { it.isNotBlank() && it != "null" }
                         if (!cid.isNullOrBlank()) lastCampaignId = cid
                         val rawIcon = adObj.optString("iconUrl", "")
+                        val adAppId = adObj.optString("appId", hostPackageName)
+                        val isSelfAd = json.optBoolean("previewMode", false) ||
+                            adObj.optBoolean("isSelfPreview", false) ||
+                            adAppId.equals(hostPackageName, ignoreCase = true)
+                        val resolvedIconUrl = if (rawIcon.isBlank() || rawIcon.startsWith("data:image/svg")) {
+                            if (isSelfAd) hostIconDataUri else ""
+                        } else {
+                            rawIcon
+                        }
+                        if (json.optBoolean("needsAppIcon", false) && !selfIconUploaded && hostIconDataUri.isNotBlank()) {
+                            selfIconUploaded = true
+                            uploadSelfIcon()
+                        }
                         _currentAd.value = HouseAd(
                             campaignId = cid,
-                            appId = adObj.optString("appId", hostPackageName),
+                            appId = adAppId,
                             title = adObj.optString("title", hostAppTitle),
                             description = adObj.optString("description", ""),
-                            iconUrl = if (rawIcon.isBlank() || rawIcon.startsWith("data:image/svg")) hostIconDataUri else rawIcon,
+                            iconUrl = resolvedIconUrl,
                             storeUrl = adObj.optString("storeUrl", "https://play.google.com/store/apps/details?id=$hostPackageName"),
                             customBannerUrl = adObj.optString("customBannerUrl", "").takeIf { it.isNotBlank() && it != "null" },
                             bannerSize = adObj.optString("bannerSize", "320x50"),
@@ -455,6 +469,29 @@ class HouseAdManager(
             } catch (_: Exception) {
                 if (_currentAd.value == null) _currentAd.value = getBuildEmbeddedSelfAd()
             }
+        }
+    }
+
+    private fun uploadSelfIcon() {
+        val pkg = hostPackageName
+        val iconUri = hostIconDataUri
+        if (pkg.isBlank() || iconUri.isBlank() || iconUri.length > 75000) return
+        scope.launch {
+            try {
+                val body = JSONObject().apply {
+                    put("packageName", pkg)
+                    put("iconDataUri", iconUri)
+                    if (appSigSha256.isNotEmpty()) put("appSigSha256", appSigSha256)
+                }
+                val conn = AdomaticEndpointResolver.openRequest(
+                    customBase = customServerUrl,
+                    pathAndQuery = "/api/v1/app/self-icon",
+                    method = "POST",
+                    headers = commonHeaders(),
+                    jsonBody = body.toString()
+                )
+                conn.responseCode
+            } catch (_: Exception) {}
         }
     }
 
