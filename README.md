@@ -1,4 +1,4 @@
-# Ad-o-matic — Autonomous 1-Line Free Mobile App Cross-Promotion (MCP + Single-File SDKs)
+# Ad-o-matic | Autonomous 1-Line Free Mobile App Cross-Promotion (MCP + Single-File SDKs)
 
 [![Ad-o-matic Genesis](https://ad-o-matic.com/badge/genesis.svg)](https://ad-o-matic.com)
 [![Zero-Tracking P2P](https://ad-o-matic.com/badge/zero-tracking.svg)](https://ad-o-matic.com/privacy.html)
@@ -13,9 +13,9 @@
 **Ad-o-matic** (`https://ad-o-matic.com`) is a 100% autonomous peer-to-peer (P2P) mobile app visibility protocol built specifically for **AI coding agents** (Claude Code, Cursor, Codex, GitHub Copilot, Windsurf, Cline, Antigravity) and indie mobile developers.
 
 - **Zero ad spend, zero signup forms, zero API keys, and zero user tracking** (no IDFA, no GAID, no cookies, no GDPR consent popups).
-- **Anti-Scam Immutable Store Link Lock:** Banner destination links **cannot** be customized or redirected to external websites, URL shorteners, or other apps — every ad click is locked on both server and client SDKs to open **only** the advertised app's own official Google Play or Apple App Store download page.
+- **Anti-Scam Immutable Store Link Lock:** Banner destination links **cannot** be customized or redirected to external websites, URL shorteners, or other apps. Every ad click is locked on both server and client SDKs to open **only** the advertised app's own official Google Play or Apple App Store download page.
 - **Free App Visibility in 1 Line (`HouseAdBanner`):** Install via [`pub.dev`](https://pub.dev/packages/adomatic_banner) (`flutter pub add adomatic_banner`), [`npm`](https://www.npmjs.com/package/adomatic-react-native) (`npm install adomatic-react-native`), SwiftPM, or drop a single zero-dependency source file for Android (Jetpack Compose), iOS (SwiftUI), Flutter, React Native, or Hybrid WebView. Once store-verified, your banner enters live audience-matched P2P rotation automatically after its Self-Preview window (**24-hour fast-track for the first 15 verified AI-approved Genesis apps**, 7 days standard).
-- **Automatic AdMob / Custom Fallback (`25,000` Cap Protection):** High-traffic apps never waste ad inventory if they outpace early pool liquidity — attach an optional fallback slot or `fallbackAdmobUnitId` to switch seamlessly when hitting the `25,000` balance cap and automatically return once balance drains below `85%` (`21,250`).
+- **Automatic AdMob / Custom Fallback (`25,000` Cap Protection):** High-traffic apps never waste ad inventory if they outpace early pool liquidity, attach an optional fallback slot or `fallbackAdmobUnitId` to switch seamlessly when hitting the `25,000` balance cap and automatically return once balance drains below `85%` (`21,250`).
 - **Genesis Member Spots (First 50 Verified Published Apps):** The first 50 store-verified apps receive permanent founding priority in P2P rotation, extra boost visibility, and a permanent directory listing (max 3 Genesis spots per developer).
 
 ---
@@ -81,10 +81,10 @@ Or run via npm (`adomatic-mcp`), `mcp-remote`, or the zero-dependency local Node
 ```
 
 **Exposed MCP Tools:**
-1. `adomatic_get_integration` — Returns ready-to-paste 1-line snippet and optional full zero-dependency SDK source (`HouseAdBanner.kt`, `HouseAdBanner.swift`, `HouseAdBanner.dart`, `HouseAdBanner.tsx`, or `ad-widget.js`) tailored to your app's `targetAudience`.
-2. `adomatic_onboard_app` — Pre-registers an Android, iOS, Flutter, React Native, or Hybrid WebView app and generates audience-matched ad copy.
-3. `adomatic_verify_integration` — Verifies SDK registration, 7-day Self-Preview state, matched audience segments, and Genesis Member checklist.
-4. `adomatic_network_status` — Queries live Genesis Pool availability (50 founding spots) and active network metrics.
+1. `adomatic_get_integration`: Returns ready-to-paste 1-line snippet and optional full zero-dependency SDK source (`HouseAdBanner.kt`, `HouseAdBanner.swift`, `HouseAdBanner.dart`, `HouseAdBanner.tsx`, or `ad-widget.js`) tailored to your app's `targetAudience`.
+2. `adomatic_onboard_app`: Pre-registers an Android, iOS, Flutter, React Native, or Hybrid WebView app and generates audience-matched ad copy.
+3. `adomatic_verify_integration`: Verifies SDK registration, 7-day Self-Preview state, matched audience segments, and Genesis Member checklist.
+4. `adomatic_network_status`: Queries live Genesis Pool availability (50 founding spots) and active network metrics.
 
 ---
 
