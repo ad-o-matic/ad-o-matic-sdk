@@ -1,5 +1,7 @@
 package com.adomatic.sdk
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -10,7 +12,10 @@ import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import android.util.LruCache
+import android.widget.Toast
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,11 +23,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -46,11 +53,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -190,6 +200,7 @@ data class HouseAd(
     val storeUrl: String,
     val customBannerUrl: String? = null,
     val bannerSize: String = "320x50",
+    val bannerType: String = "STRIP",
     val bannerTheme: String = "modern_clean",
     val isGenesisMember: Boolean = false,
     val fallbackType: String = "NONE",
@@ -199,11 +210,32 @@ data class HouseAd(
     val recheckAfterSeconds: Int = 60,
     val adBadge: String = "AD",
     val installCta: String = "Install",
+    val ctaLabel: String? = null,
     val reportTitle: String = "Report Ad",
     val reportPrompt: String = "Report this ad for inappropriate content or a broken link?",
     val cancelLabel: String = "Cancel",
     val reportLabel: String = "Report",
-    val uiConfig: AdomaticUiConfig = AdomaticUiConfig()
+    val uiConfig: AdomaticUiConfig = AdomaticUiConfig(),
+    val isKindergartenPeerPrompt: Boolean = false,
+    val kgSetupStage: String? = null,
+    val stepBadge: String? = null,
+    val setupInstruction: String? = null,
+    val setupSteps: List<String> = emptyList(),
+    val copyToClipboard: String? = null,
+    val copyOnlyOnPress: Boolean = false,
+    val copyBadgeLabel: String = "Copy group",
+    val copiedToastText: String = "Copied to clipboard",
+    val isErrorBanner: Boolean = false,
+    val errorCode: String? = null,
+    val rejectionReason: String? = null,
+    val missingPeers: List<KindergartenPeerItem> = emptyList()
+)
+
+data class KindergartenPeerItem(
+    val appId: String,
+    val title: String,
+    val url: String = "",
+    val storeUrl: String = ""
 )
 
 private object AdomaticEndpointResolver {
@@ -277,10 +309,15 @@ class HouseAdManager(
     val customServerUrl: String? = null,
     val buildBannerText: String = "",
     val buildBannerImageUrl: String? = null,
+    val bannerSize: String = "320x50",
     val targetAudience: String = "",
     val developerId: String? = null,
+    val crossPromoMode: String? = null,
     val fallbackAdmobUnitId: String? = null,
-    val hasFallback: Boolean = false
+    val hasFallback: Boolean = false,
+    val kindergarten: Boolean = true,
+    val joinBetaPool: Boolean = true,
+    val continueTesting: Boolean = false
 ) {
     private val scope = CoroutineScope(Dispatchers.IO)
     private val _currentAd = MutableStateFlow<HouseAd?>(null)
@@ -291,6 +328,15 @@ class HouseAdManager(
     private var activeReportNonce: String? = null
     private var lastCampaignId: String? = null
     private var selfIconUploaded: Boolean = false
+    private val kgPrefs = try { context.getSharedPreferences("adomatic_kg_peers", Context.MODE_PRIVATE) } catch (_: Exception) { null }
+    @Volatile
+    private var trackedKgPeerPackages: List<String> = try {
+        kgPrefs?.getString("tracked", "")
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+    } catch (_: Exception) { emptyList() }
 
     private val hostPackageName: String = try { context.packageName ?: "" } catch (_: Exception) { "" }
     private val hostAppTitle: String = try {
@@ -338,6 +384,41 @@ class HouseAdManager(
         } else ""
     } catch (_: Exception) { "" }
 
+    private fun buildInstalledKgPeersSnapshot(): Pair<String, String> {
+        val tracked = trackedKgPeerPackages
+        if (tracked.isEmpty()) return "" to ""
+        val pm = context.packageManager
+        val hasFullVisibility = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || try {
+            context.checkCallingOrSelfPermission("android.permission.QUERY_ALL_PACKAGES") == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) { false }
+        val prevVisible = try {
+            kgPrefs?.getStringSet("seen_visible", emptySet())?.toMutableSet() ?: mutableSetOf()
+        } catch (_: Exception) { mutableSetOf<String>() }
+        val installedNow = mutableListOf<String>()
+        val checkedNow = mutableListOf<String>()
+        var visibleChanged = false
+        for (pkg in tracked) {
+            if (pkg.isBlank() || pkg.equals(hostPackageName, ignoreCase = true)) continue
+            val isInstalled = try {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Exception) { false }
+            if (isInstalled) {
+                installedNow.add(pkg)
+                checkedNow.add(pkg)
+                if (prevVisible.add(pkg)) visibleChanged = true
+            } else if (hasFullVisibility || prevVisible.contains(pkg)) {
+                // Only assert uninstall when OS visibility permits checking pkg (Android <11, QUERY_ALL_PACKAGES, or previously visible)
+                checkedNow.add(pkg)
+            }
+        }
+        if (visibleChanged) {
+            try { kgPrefs?.edit()?.putStringSet("seen_visible", prevVisible)?.apply() } catch (_: Exception) {}
+        }
+        return checkedNow.joinToString(",") to installedNow.joinToString(",")
+    }
+
     private fun commonHeaders(): Map<String, String> = buildMap {
         put("X-App-Package", hostPackageName)
         put("X-App-Version-Code", appVersionCode.toString())
@@ -345,18 +426,27 @@ class HouseAdManager(
         if (targetAudience.isNotBlank()) put("X-Target-Audience", targetAudience.trim())
         if (appSigSha256.isNotEmpty()) put("X-App-Sig-Sha256", appSigSha256)
         if (!developerId.isNullOrBlank()) put("X-Developer-Id", developerId)
+        if (!crossPromoMode.isNullOrBlank()) put("X-Cross-Promo-Mode", crossPromoMode.trim())
+        val (checkedCsv, installedCsv) = buildInstalledKgPeersSnapshot()
+        if (checkedCsv.isNotEmpty()) {
+            put("X-Checked-Kg-Peers", checkedCsv)
+            put("X-Installed-Kg-Peers", installedCsv)
+        }
     }
 
     fun getBuildEmbeddedSelfAd(): HouseAd {
         val baseTitle = hostAppTitle.ifBlank { "App" }
         val cleanDesc = buildBannerText.trim().ifBlank { "Discover $baseTitle" }
+        val normSize = if (bannerSize.equals("BOX", ignoreCase = true)) "300x250" else bannerSize.ifBlank { "320x50" }
         return HouseAd(
             appId = hostPackageName.ifBlank { "com.adomatic.preview" },
             title = baseTitle,
             description = cleanDesc,
             iconUrl = hostIconDataUri,
             storeUrl = "https://play.google.com/store/apps/details?id=$hostPackageName",
-            customBannerUrl = buildBannerImageUrl
+            customBannerUrl = buildBannerImageUrl,
+            bannerSize = normSize,
+            bannerType = if (normSize == "300x250") "BOX" else "STRIP"
         )
     }
 
@@ -372,19 +462,24 @@ class HouseAdManager(
             try {
                 val dbgFlag = if (isDebuggableBuild) "1" else "0"
                 val langCode = Locale.getDefault().language.ifBlank { "en" }
+                val reqBannerSize = if (bannerSize.equals("BOX", ignoreCase = true)) "300x250" else bannerSize.ifBlank { "320x50" }
                 val pathAndQuery = buildString {
                     append("/api/v1/ad/request?apiKey=${URLEncoder.encode(apiKey, "UTF-8")}")
                     append("&packageName=${URLEncoder.encode(hostPackageName, "UTF-8")}")
                     append("&appTitle=${URLEncoder.encode(hostAppTitle, "UTF-8")}")
                     append("&buildBannerText=${URLEncoder.encode(buildBannerText, "UTF-8")}")
                     append("&buildBannerImage=${URLEncoder.encode(buildBannerImageUrl ?: "", "UTF-8")}")
+                    append("&bannerSize=${URLEncoder.encode(reqBannerSize, "UTF-8")}")
                     append("&platform=android")
                     append("&lang=${URLEncoder.encode(langCode, "UTF-8")}")
                     append("&appVersionCode=$appVersionCode")
                     append("&isDebugBuild=$dbgFlag")
+                    append("&kindergarten=${if (kindergarten && joinBetaPool) "1" else "0"}")
+                    if (continueTesting) append("&continueTesting=1")
                     if (!lastCampaignId.isNullOrBlank()) append("&excludeCampaignId=${URLEncoder.encode(lastCampaignId, "UTF-8")}")
                     if (targetAudience.isNotBlank()) append("&targetAudience=${URLEncoder.encode(targetAudience.trim(), "UTF-8")}")
                     if (!developerId.isNullOrBlank()) append("&developerId=${URLEncoder.encode(developerId, "UTF-8")}")
+                    if (!crossPromoMode.isNullOrBlank()) append("&crossPromoMode=${URLEncoder.encode(crossPromoMode.trim(), "UTF-8")}")
                     if (hasFallback) append("&hasFallback=1")
                     if (!fallbackAdmobUnitId.isNullOrBlank()) append("&fallbackAdmobUnitId=${URLEncoder.encode(fallbackAdmobUnitId.trim(), "UTF-8")}")
                 }
@@ -395,15 +490,103 @@ class HouseAdManager(
                     headers = commonHeaders()
                 )
 
-                if (conn.responseCode == 200) {
-                    val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val statusCode = conn.responseCode
+                val rawBodyText = if (statusCode == 200) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else if (statusCode in 400..499) {
+                    conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                } else ""
+
+                if (rawBodyText.isNotBlank()) {
+                    val json = JSONObject(rawBodyText)
+                    val uiStrings = json.optJSONObject("uiStrings")
+                    val uiConfig = parseUiConfig(json.optJSONObject("uiConfig"))
+                    val isErrorPayload = statusCode != 200 ||
+                        json.optBoolean("isErrorBanner", false) ||
+                        (json.has("eligible") && !json.optBoolean("eligible", true)) ||
+                        json.optBoolean("placeholderPackageDetected", false)
+
+                    if (isErrorPayload) {
+                        val adObj = json.optJSONObject("ad")
+                        val errSteps = mutableListOf<String>()
+                        val stepsArr = adObj?.optJSONArray("setupSteps") ?: json.optJSONArray("setupSteps")
+                        if (stepsArr != null) {
+                            for (i in 0 until stepsArr.length()) {
+                                val st = stepsArr.optString(i, "").trim()
+                                if (st.isNotEmpty()) errSteps.add(st)
+                            }
+                        }
+                        val canShowErr = isDebuggableBuild || json.optBoolean("placeholderPackageDetected", false)
+                        if (!canShowErr) {
+                            _currentAd.value = HouseAd(
+                                appId = hostPackageName,
+                                title = "",
+                                description = "",
+                                iconUrl = "",
+                                storeUrl = "",
+                                fallbackType = "CLEAN_UI_HIDE",
+                                active = false,
+                                isErrorBanner = true,
+                                errorCode = json.optString("errorCode", "NOT_ELIGIBLE"),
+                                rejectionReason = json.optString("rejectionReason", json.optString("error", ""))
+                            )
+                            return@launch
+                        }
+                        val errTitle = adObj?.optString("title", "")?.takeIf { it.isNotBlank() }
+                            ?: json.optString("errorTitle", "").takeIf { it.isNotBlank() }
+                            ?: "App Not Eligible"
+                        val errDesc = adObj?.optString("description", "")?.takeIf { it.isNotBlank() }
+                            ?: json.optString("errorDescription", "").takeIf { it.isNotBlank() }
+                            ?: json.optString("rejectionReason", json.optString("error", ""))
+                        val errInstr = adObj?.optString("setupInstruction", "")?.takeIf { it.isNotBlank() }
+                            ?: json.optString("errorInstruction", "").takeIf { it.isNotBlank() }
+                            ?: json.optString("remediation", "").takeIf { it.isNotBlank() }
+                        _currentAd.value = HouseAd(
+                            appId = adObj?.optString("appId", hostPackageName) ?: hostPackageName,
+                            title = errTitle,
+                            description = errDesc,
+                            iconUrl = adObj?.optString("iconUrl", "") ?: "",
+                            storeUrl = adObj?.optString("storeUrl", "https://ad-o-matic.com/llms.txt") ?: "https://ad-o-matic.com/llms.txt",
+                            bannerSize = adObj?.optString("bannerSize", reqBannerSize) ?: reqBannerSize,
+                            bannerType = adObj?.optString("bannerType", if (reqBannerSize == "300x250") "BOX" else "STRIP")
+                                ?: (if (reqBannerSize == "300x250") "BOX" else "STRIP"),
+                            adBadge = adObj?.optString("stepBadge", "")?.takeIf { it.isNotBlank() }
+                                ?: (uiStrings?.optString("errorBadge", "ERROR")?.takeIf { it.isNotBlank() } ?: "ERROR"),
+                            installCta = adObj?.optString("ctaLabel", "")?.takeIf { it.isNotBlank() }
+                                ?: (uiStrings?.optString("fixErrorCta", "Fix setup")?.takeIf { it.isNotBlank() } ?: "Fix setup"),
+                            ctaLabel = adObj?.optString("ctaLabel", "")?.takeIf { it.isNotBlank() },
+                            uiConfig = uiConfig,
+                            isErrorBanner = true,
+                            errorCode = json.optString("errorCode", "NOT_ELIGIBLE"),
+                            rejectionReason = json.optString("rejectionReason", errDesc),
+                            stepBadge = adObj?.optString("stepBadge", "")?.takeIf { it.isNotBlank() }
+                                ?: (uiStrings?.optString("errorBadge", "ERROR")?.takeIf { it.isNotBlank() } ?: "ERROR"),
+                            setupInstruction = errInstr,
+                            setupSteps = errSteps
+                        )
+                        return@launch
+                    }
+
                     val fallbackType = json.optString("fallbackType", "NONE")
                     val admobId = json.optString("admobUnitId", "").takeIf { it.isNotBlank() && it != "null" }
                     val capReachedFlag = json.optBoolean("capReached", false)
                     val hideSlotFlag = json.optBoolean("hideSlot", false)
                     val recheckSec = json.optInt("recheckAfterSeconds", 60).coerceIn(15, 300)
-                    val uiStrings = json.optJSONObject("uiStrings")
-                    val uiConfig = parseUiConfig(json.optJSONObject("uiConfig"))
+                    val kgPkgsJson = json.optJSONArray("kindergartenPeerPackages")
+                    if (kgPkgsJson != null) {
+                        val updatedTracked = mutableListOf<String>()
+                        for (i in 0 until kgPkgsJson.length()) {
+                            val pkgItem = kgPkgsJson.optString(i, "").trim()
+                            if (pkgItem.isNotEmpty() && VALID_ANDROID_PKG_REGEX.matches(pkgItem)) {
+                                updatedTracked.add(pkgItem)
+                            }
+                        }
+                        if (updatedTracked.isNotEmpty()) {
+                            val distinctTracked = updatedTracked.distinct().take(200)
+                            trackedKgPeerPackages = distinctTracked
+                            try { kgPrefs?.edit()?.putString("tracked", distinctTracked.joinToString(","))?.apply() } catch (_: Exception) {}
+                        }
+                    }
                     if (!json.isNull("ad") && json.has("ad")) {
                         val adObj = json.getJSONObject("ad")
                         val nonce = json.optString("nonce", "").takeIf { it.isNotBlank() && it != "null" }
@@ -426,6 +609,49 @@ class HouseAdManager(
                             selfIconUploaded = true
                             uploadSelfIcon()
                         }
+                        val setupInstr = adObj.optString("setupInstruction", "").takeIf { it.isNotBlank() && it != "null" }
+                            ?: json.optString("setupInstruction", "").takeIf { it.isNotBlank() && it != "null" }
+                        val parsedSteps = mutableListOf<String>()
+                        val stepsArr = adObj.optJSONArray("setupSteps") ?: json.optJSONArray("setupSteps")
+                        if (stepsArr != null) {
+                            for (i in 0 until stepsArr.length()) {
+                                val s = stepsArr.optString(i, "").trim()
+                                if (s.isNotEmpty()) parsedSteps.add(s)
+                            }
+                        }
+                        val clipText = adObj.optString("copyToClipboard", "").takeIf { it.isNotBlank() && it != "null" }
+                            ?: json.optString("copyToClipboard", "").takeIf { it.isNotBlank() && it != "null" }
+                            ?: adObj.optString("clipboardText", "").takeIf { it.isNotBlank() && it != "null" }
+                        val clipLabel = adObj.optString("copyBadgeLabel", "").takeIf { it.isNotBlank() && it != "null" }
+                            ?: uiStrings?.optString("copyGroupBtn", "Copy group")?.takeIf { it.isNotBlank() }
+                            ?: "Copy group"
+                        val clipToast = adObj.optString("copiedToastText", "").takeIf { it.isNotBlank() && it != "null" }
+                            ?: json.optString("copiedToastText", "").takeIf { it.isNotBlank() && it != "null" }
+                            ?: "Copied to clipboard"
+                        val peersArr = adObj.optJSONArray("missingPeers") ?: json.optJSONArray("missingPeers")
+                        val peersList = mutableListOf<KindergartenPeerItem>()
+                        if (peersArr != null) {
+                            for (i in 0 until peersArr.length()) {
+                                val pObj = peersArr.optJSONObject(i) ?: continue
+                                val pId = pObj.optString("appId", "").trim()
+                                if (pId.isNotEmpty()) {
+                                    peersList.add(
+                                        KindergartenPeerItem(
+                                            appId = pId,
+                                            title = pObj.optString("title", pId),
+                                            url = pObj.optString("url", ""),
+                                            storeUrl = pObj.optString("storeUrl", "")
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        val isKgPrompt = adObj.optBoolean("isKindergartenPeerPrompt", false) ||
+                            json.optBoolean("kindergartenPeerPrompt", false) ||
+                            peersList.isNotEmpty()
+                        val resolvedSize = adObj.optString("bannerSize", reqBannerSize)
+                        val resolvedType = adObj.optString("bannerType", if (resolvedSize == "300x250") "BOX" else "STRIP")
+                        val customCta = adObj.optString("ctaLabel", "").takeIf { it.isNotBlank() && it != "null" }
                         _currentAd.value = HouseAd(
                             campaignId = cid,
                             appId = adAppId,
@@ -434,7 +660,8 @@ class HouseAdManager(
                             iconUrl = resolvedIconUrl,
                             storeUrl = adObj.optString("storeUrl", "https://play.google.com/store/apps/details?id=$hostPackageName"),
                             customBannerUrl = adObj.optString("customBannerUrl", "").takeIf { it.isNotBlank() && it != "null" },
-                            bannerSize = adObj.optString("bannerSize", "320x50"),
+                            bannerSize = resolvedSize,
+                            bannerType = resolvedType,
                             bannerTheme = adObj.optString("bannerTheme", "modern_clean"),
                             isGenesisMember = adObj.optBoolean("isGenesisMember", false),
                             fallbackType = fallbackType,
@@ -443,13 +670,26 @@ class HouseAdManager(
                             capReached = false,
                             recheckAfterSeconds = recheckSec,
                             adBadge = uiStrings?.optString("adBadge", "AD")?.takeIf { it.isNotBlank() } ?: "AD",
-                            installCta = uiStrings?.optString("installCta", "Install")?.takeIf { it.isNotBlank() } ?: "Install",
+                            installCta = customCta ?: (uiStrings?.optString("installCta", "Install")?.takeIf { it.isNotBlank() } ?: "Install"),
+                            ctaLabel = customCta,
                             reportTitle = uiStrings?.optString("reportTitle", "Report Ad")?.takeIf { it.isNotBlank() } ?: "Report Ad",
                             reportPrompt = uiStrings?.optString("reportPrompt", "Report this ad for inappropriate content or a broken link?")?.takeIf { it.isNotBlank() }
                                 ?: "Report this ad for inappropriate content or a broken link?",
                             cancelLabel = uiStrings?.optString("cancelBtn", "Cancel")?.takeIf { it.isNotBlank() } ?: "Cancel",
                             reportLabel = uiStrings?.optString("confirmReportBtn", "Report")?.takeIf { it.isNotBlank() } ?: "Report",
-                            uiConfig = uiConfig
+                            uiConfig = uiConfig,
+                            isKindergartenPeerPrompt = isKgPrompt,
+                            kgSetupStage = adObj.optString("kgSetupStage", "").takeIf { it.isNotBlank() && it != "null" }
+                                ?: json.optString("kgSetupStage", "").takeIf { it.isNotBlank() && it != "null" },
+                            stepBadge = adObj.optString("stepBadge", "").takeIf { it.isNotBlank() && it != "null" }
+                                ?: json.optString("stepBadge", "").takeIf { it.isNotBlank() && it != "null" },
+                            setupInstruction = setupInstr,
+                            setupSteps = parsedSteps,
+                            copyToClipboard = clipText,
+                            copyOnlyOnPress = adObj.optBoolean("copyOnlyOnPress", false) || json.optBoolean("copyOnlyOnPress", false),
+                            copyBadgeLabel = clipLabel,
+                            copiedToastText = clipToast,
+                            missingPeers = peersList
                         )
                     } else if (capReachedFlag || hideSlotFlag || fallbackType == "CLEAN_UI_HIDE" || fallbackType == "ADMOB_MEDIATION") {
                         _currentAd.value = HouseAd(
@@ -522,9 +762,10 @@ class HouseAdManager(
         }
     }
 
-    fun recordClick() {
+    fun recordClick(refreshDelayMs: Long = 0L) {
         val nonce = activeImpressionNonce ?: return
         val ad = _currentAd.value ?: return
+        activeImpressionNonce = null
         scope.launch {
             try {
                 val body = JSONObject().apply {
@@ -541,7 +782,33 @@ class HouseAdManager(
                     headers = commonHeaders(),
                     jsonBody = body
                 ).responseCode
+                if (refreshDelayMs > 0L) delay(refreshDelayMs)
                 loadNextAd()
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun recordClickForPeer(peerAppId: String) {
+        val nonce = activeImpressionNonce ?: return
+        val ad = _currentAd.value ?: return
+        val cleanPeer = peerAppId.trim()
+        if (cleanPeer.isEmpty()) return
+        scope.launch {
+            try {
+                val body = JSONObject().apply {
+                    put("campaignId", ad.campaignId ?: cleanPeer)
+                    put("targetPeerAppId", cleanPeer)
+                    put("publisherApiKey", apiKey)
+                    put("nonce", nonce)
+                    put("packageName", hostPackageName)
+                }.toString()
+                AdomaticEndpointResolver.openRequest(
+                    customBase = customServerUrl,
+                    pathAndQuery = "/api/v1/ad/click",
+                    method = "POST",
+                    headers = commonHeaders(),
+                    jsonBody = body
+                ).responseCode
             } catch (_: Exception) {}
         }
     }
@@ -571,8 +838,18 @@ class HouseAdManager(
 
 private val VALID_ANDROID_PKG_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_-]+)+$")
 
-private fun resolveLockedAndroidStoreUri(adAppId: String, rawStoreUrl: String): Uri? {
+private fun resolveLockedAndroidStoreUri(adAppId: String, rawStoreUrl: String, isErrorBanner: Boolean = false): Uri? {
     val pkg = adAppId.trim()
+    if (isErrorBanner) {
+        try {
+            val u = Uri.parse(rawStoreUrl.trim())
+            val host = u.host?.lowercase() ?: ""
+            if (u.scheme == "https" && (host == "ad-o-matic.com" || host == "www.ad-o-matic.com")) {
+                return u
+            }
+        } catch (_: Exception) {}
+        return Uri.parse("https://ad-o-matic.com/llms.txt")
+    }
     if (pkg == "aom_founder_treasury") {
         try {
             val u = Uri.parse(rawStoreUrl.trim())
@@ -587,6 +864,20 @@ private fun resolveLockedAndroidStoreUri(adAppId: String, rawStoreUrl: String): 
     try {
         val u = Uri.parse(rawStoreUrl.trim())
         val host = u.host?.lowercase() ?: ""
+        if (u.scheme == "https" && host == "groups.google.com" && (u.path == "/g/ad-o-matic-beta-testers" || u.path == "/g/ad-o-matic-beta-testers/")) {
+            return Uri.parse("https://groups.google.com/g/ad-o-matic-beta-testers")
+        }
+        if (u.scheme == "https" && (host == "ad-o-matic.com" || host == "www.ad-o-matic.com") &&
+            (u.path == "/play-console-setup" || u.path == "/google-group-setup")
+        ) {
+            return Uri.parse(u.toString())
+        }
+        if (u.scheme == "https" && host == "play.google.com" && (u.path == "/console" || u.path?.startsWith("/console/") == true)) {
+            return Uri.parse(u.toString())
+        }
+        if (u.scheme == "https" && host == "play.google.com" && u.path == "/apps/testing/$pkg") {
+            return Uri.parse("https://play.google.com/apps/testing/$pkg")
+        }
         if (u.scheme == "https" && host == "play.google.com" &&
             u.path == "/store/apps/details" && u.getQueryParameter("id")?.equals(pkg, ignoreCase = true) == true
         ) {
@@ -764,6 +1055,16 @@ private fun resolveAdomaticThemePalette(
     )
 }
 
+private fun copyAdomaticText(context: Context, text: String, toastMessage: String) {
+    val clean = text.trim()
+    if (clean.isEmpty()) return
+    try {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Ad-o-matic Beta Group", clean))
+        Toast.makeText(context, toastMessage.ifBlank { clean }, Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {}
+}
+
 @Composable
 fun HouseAdBanner(
     modifier: Modifier = Modifier,
@@ -771,9 +1072,14 @@ fun HouseAdBanner(
     bannerImageUrl: String? = null,
     bannerImageFit: String = "cover",
     bannerHeightDp: Int = 60,
+    bannerSize: String = "320x50",
     targetAudience: String = "",
     developerId: String? = null,
+    crossPromoMode: String? = null,
     apiKey: String = "auto",
+    kindergarten: Boolean = true,
+    joinBetaPool: Boolean = true,
+    continueTesting: Boolean = false,
     fallbackAdmobUnitId: String? = null,
     fallbackContent: (@Composable (admobUnitId: String?) -> Unit)? = null,
     onFallbackStateChanged: ((inFallback: Boolean, admobUnitId: String?, reason: String?) -> Unit)? = null
@@ -785,21 +1091,42 @@ fun HouseAdBanner(
     val rootView = LocalView.current
     val hasConfiguredFallback = fallbackContent != null || !fallbackAdmobUnitId.isNullOrBlank()
 
-    val manager = remember(apiKey, bannerText, bannerImageUrl, targetAudience, developerId, fallbackAdmobUnitId, hasConfiguredFallback) {
+    val manager = remember(apiKey, bannerText, bannerImageUrl, bannerSize, targetAudience, developerId, crossPromoMode, kindergarten, joinBetaPool, continueTesting, fallbackAdmobUnitId, hasConfiguredFallback) {
         HouseAdManager(
             context = appContext,
             apiKey = apiKey,
             buildBannerText = bannerText,
             buildBannerImageUrl = bannerImageUrl,
+            bannerSize = bannerSize,
             targetAudience = targetAudience,
             developerId = developerId,
+            crossPromoMode = crossPromoMode,
             fallbackAdmobUnitId = fallbackAdmobUnitId,
-            hasFallback = hasConfiguredFallback
+            hasFallback = hasConfiguredFallback,
+            kindergarten = kindergarten,
+            joinBetaPool = joinBetaPool,
+            continueTesting = continueTesting
         )
     }
 
     val currentAd by manager.currentAd.collectAsState()
     val ad = currentAd ?: manager.getBuildEmbeddedSelfAd()
+    var copiedRecently by remember(ad.copyToClipboard) { mutableStateOf(false) }
+    LaunchedEffect(copiedRecently) {
+        if (copiedRecently) {
+            delay(3500L)
+            copiedRecently = false
+        }
+    }
+    DisposableEffect(lifecycleOwner, ad.isKindergartenPeerPrompt) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && ad.isKindergartenPeerPrompt) {
+                manager.loadNextAd()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val inFallback = !ad.active || ad.fallbackType == "CLEAN_UI_HIDE" || (ad.fallbackType == "ADMOB_MEDIATION" && (ad.capReached || fallbackContent != null))
     var wasInFallback by remember { mutableStateOf(false) }
 
@@ -890,16 +1217,21 @@ fun HouseAdBanner(
     val uiCfg = ad.uiConfig
     val palette = resolveAdomaticThemePalette(ad.bannerTheme, isSystemInDarkTheme(), uiCfg)
     val surfaceBg = palette.surfaceBg
-    val borderCol = palette.borderCol
+    val borderCol = if (ad.isErrorBanner) Color(0xFFDC2626).copy(alpha = 0.55f) else palette.borderCol
     val inkPrimary = palette.inkPrimary
     val inkSecondary = palette.inkSecondary
-    val ctaBg = palette.ctaBg
+    val ctaBg = if (ad.isErrorBanner) Color(0xFFDC2626) else palette.ctaBg
     val clampedHeight = bannerHeightDp.coerceIn(50, 120)
+    val isBoxSlot = bannerSize.equals("300x250", ignoreCase = true) ||
+        bannerSize.equals("BOX", ignoreCase = true) ||
+        ad.bannerType.equals("BOX", ignoreCase = true) ||
+        ad.bannerSize.equals("300x250", ignoreCase = true)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (isBoxSlot) Modifier.heightIn(min = 250.dp) else Modifier)
                 .onGloballyPositioned { coords ->
                     if (!coords.isAttached) {
                         isVisibleOnScreen = false
@@ -922,26 +1254,81 @@ fun HouseAdBanner(
                     renderedRatio = ratio
                     isVisibleOnScreen = ratio >= 0.50f
                 }
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(surfaceBg)
-                .border(1.dp, borderCol, RoundedCornerShape(8.dp))
+                .border(1.dp, borderCol, RoundedCornerShape(10.dp)),
+            verticalArrangement = if (isBoxSlot) Arrangement.SpaceBetween else Arrangement.Top
         ) {
+            val isCopyOnlyStage = ad.copyOnlyOnPress ||
+                ad.kgSetupStage == "ADD_PLAY_CONSOLE_GROUP" ||
+                ad.kgSetupStage == "BETA_ACCESS_UNREACHABLE"
+            val handleCopyInBannerAction = {
+                val clip = ad.copyToClipboard?.trim().orEmpty().ifEmpty { "ad-o-matic-beta-testers@googlegroups.com" }
+                copyAdomaticText(context, clip, ad.copiedToastText)
+                copiedRecently = true
+                if (isCopyOnlyStage && !ad.isErrorBanner) {
+                    manager.recordClick(refreshDelayMs = 3200L)
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        val safeStoreUri = resolveLockedAndroidStoreUri(ad.appId, ad.storeUrl)
-                        if (safeStoreUri != null) {
-                            manager.recordClick()
-                            try {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, safeStoreUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (isCopyOnlyStage) {
+                            handleCopyInBannerAction()
+                        } else {
+                            val clip = ad.copyToClipboard?.trim().orEmpty()
+                            if (clip.isNotEmpty()) {
+                                copyAdomaticText(context, clip, ad.copiedToastText)
+                                copiedRecently = true
+                            }
+                            val firstPeer = ad.missingPeers.firstOrNull()
+                            if (ad.isKindergartenPeerPrompt && firstPeer != null) {
+                                val safePeerUri = resolveLockedAndroidStoreUri(
+                                    firstPeer.appId,
+                                    firstPeer.url.ifBlank { firstPeer.storeUrl }
                                 )
-                            } catch (_: Exception) {}
+                                if (safePeerUri != null) {
+                                    manager.recordClickForPeer(firstPeer.appId)
+                                    try {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, safePeerUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    } catch (_: Exception) {}
+                                }
+                            } else {
+                                val safeStoreUri = resolveLockedAndroidStoreUri(ad.appId, ad.storeUrl, ad.isErrorBanner)
+                                if (safeStoreUri != null) {
+                                    if (!ad.isErrorBanner) manager.recordClick()
+                                    try {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, safeStoreUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    } catch (_: Exception) {}
+                                }
+                            }
                         }
                     }
             ) {
                 Crossfade(targetState = ad, label = "AdomaticCrossfade") { target ->
+                    val copiedShortLabel = "✓ " + target.copiedToastText.substringBefore(":").substringBefore(" ").ifBlank { "OK" }
+                    val effectiveCta = if (isCopyOnlyStage && copiedRecently) copiedShortLabel else (target.ctaLabel?.takeIf { it.isNotBlank() } ?: target.installCta)
+                    val targetBox = isBoxSlot || target.bannerType.equals("BOX", ignoreCase = true)
+                    val stepItems = if (target.setupSteps.isNotEmpty()) {
+                        target.setupSteps
+                    } else {
+                        target.setupInstruction
+                            ?.split("\n")
+                            ?.map { it.trim() }
+                            ?.filter { it.isNotEmpty() }
+                            ?: emptyList()
+                    }
+                    val panelBg = if (target.isErrorBanner) {
+                        Color(0xFFDC2626).copy(alpha = 0.08f)
+                    } else {
+                        ctaBg.copy(alpha = 0.07f)
+                    }
+                    val panelAccent = if (target.isErrorBanner) Color(0xFFDC2626) else ctaBg
                     Column(modifier = Modifier.fillMaxWidth()) {
                         if (customBannerBitmap != null) {
                             val resolvedScale = if (bannerImageFit.equals("contain", ignoreCase = true)) {
@@ -954,86 +1341,307 @@ fun HouseAdBanner(
                                 contentDescription = target.title,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(clampedHeight.dp)
+                                    .height((if (targetBox) 140 else clampedHeight).dp)
                                     .background(surfaceBg),
                                 contentScale = resolvedScale
                             )
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 54.dp)
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                            ) {
-                                if (iconBitmap != null) {
-                                    Image(
-                                        bitmap = iconBitmap!!,
-                                        contentDescription = target.title,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(8.dp)),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                }
+                        }
+                        if (customBannerBitmap == null || target.isKindergartenPeerPrompt || target.isErrorBanner) {
+                            if (targetBox) {
                                 Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        modifier = Modifier.padding(end = 14.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        val pillTxt = target.stepBadge?.takeIf { it.isNotBlank() } ?: target.adBadge
+                                        val pillAccent = if (target.isErrorBanner) Color(0xFFDC2626) else if (!target.stepBadge.isNullOrBlank()) ctaBg else inkSecondary
                                         Box(
                                             modifier = Modifier
-                                                .background(inkSecondary.copy(alpha = 0.08f), RoundedCornerShape(3.dp))
-                                                .border(0.6.dp, inkSecondary.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
-                                                .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                                .background(pillAccent.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                                                .border(0.7.dp, pillAccent.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = target.adBadge,
-                                                fontSize = 7.5.sp,
+                                                text = pillTxt,
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.45.sp,
+                                                color = pillAccent
+                                            )
+                                        }
+                                    }
+                                    if (iconBitmap != null) {
+                                        Image(
+                                            bitmap = iconBitmap!!,
+                                            contentDescription = target.title,
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(RoundedCornerShape(12.dp)),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                    Text(
+                                        text = target.title,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = inkPrimary,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 16.sp
+                                    )
+                                    if (target.description.isNotBlank()) {
+                                        Text(
+                                            text = target.description,
+                                            fontSize = 10.8.sp,
+                                            color = inkSecondary,
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 14.5.sp
+                                        )
+                                    }
+                                    Surface(
+                                        color = if (isCopyOnlyStage && copiedRecently) Color(0xFF059669) else ctaBg,
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier.fillMaxWidth(0.86f)
+                                    ) {
+                                        Text(
+                                            text = effectiveCta,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 54.dp)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    if (iconBitmap != null) {
+                                        Image(
+                                            bitmap = iconBitmap!!,
+                                            contentDescription = target.title,
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(9.dp)),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(end = 14.dp)
+                                        ) {
+                                            val pillTxt = target.stepBadge?.takeIf { it.isNotBlank() } ?: target.adBadge
+                                            val pillAccent = if (target.isErrorBanner) Color(0xFFDC2626) else if (!target.stepBadge.isNullOrBlank()) ctaBg else inkSecondary
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(pillAccent.copy(alpha = 0.12f), RoundedCornerShape(3.dp))
+                                                    .border(0.6.dp, pillAccent.copy(alpha = 0.42f), RoundedCornerShape(3.dp))
+                                                    .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                            ) {
+                                                Text(
+                                                    text = pillTxt,
+                                                    fontSize = 7.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.4.sp,
+                                                    color = pillAccent,
+                                                    lineHeight = 9.sp
+                                                )
+                                            }
+                                            AdomaticFadeText(
+                                                text = target.title,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = 0.4.sp,
-                                                color = inkSecondary.copy(alpha = 0.85f),
+                                                color = inkPrimary,
+                                                lineHeight = 14.5.sp,
+                                                startOffsetMs = 0L,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (target.description.isNotBlank()) {
+                                            AdomaticFadeText(
+                                                text = target.description,
+                                                fontSize = 10.6.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                color = inkSecondary,
+                                                lineHeight = 13.5.sp,
+                                                startOffsetMs = 500L,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = if (isCopyOnlyStage && copiedRecently) Color(0xFF059669) else ctaBg,
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = effectiveCta,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (stepItems.isNotEmpty() || !target.copyToClipboard.isNullOrBlank() || target.missingPeers.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(panelBg)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                stepItems.forEachIndexed { idx, stepLine ->
+                                    val cleanStep = stepLine.replace(Regex("^\\d+\\.\\s*"), "")
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .padding(top = 1.dp)
+                                                .size(15.dp)
+                                                .background(panelAccent.copy(alpha = 0.16f), CircleShape)
+                                                .border(0.6.dp, panelAccent.copy(alpha = 0.45f), CircleShape)
+                                        ) {
+                                            Text(
+                                                text = "${idx + 1}",
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = panelAccent,
                                                 lineHeight = 9.sp
                                             )
                                         }
                                         Text(
-                                            text = target.title,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            text = cleanStep,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
                                             color = inkPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            lineHeight = 14.sp
-                                        )
-                                    }
-                                    if (target.description.isNotBlank()) {
-                                        Text(
-                                            text = target.description,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Normal,
-                                            color = inkSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            lineHeight = 13.sp
+                                            lineHeight = 13.5.sp,
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
                                 }
-                                Surface(
-                                    color = ctaBg,
-                                    shape = RoundedCornerShape(999.dp)
-                                ) {
-                                    Text(
-                                        text = target.installCta,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
+                                if (!target.copyToClipboard.isNullOrBlank()) {
+                                    val clipVal = target.copyToClipboard.trim()
+                                    val chipCol = if (copiedRecently) Color(0xFF059669) else ctaBg
+                                    Surface(
+                                        color = chipCol.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(0.7.dp, chipCol.copy(alpha = 0.48f), RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                handleCopyInBannerAction()
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = clipVal,
+                                                fontSize = 9.5.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = inkPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                            )
+                                            Surface(
+                                                color = chipCol,
+                                                shape = RoundedCornerShape(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (copiedRecently) copiedShortLabel else target.copyBadgeLabel,
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (target.missingPeers.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        target.missingPeers.take(4).forEach { peer ->
+                                            val peerTitle = peer.title.ifBlank { peer.appId }
+                                            Surface(
+                                                color = ctaBg.copy(alpha = 0.14f),
+                                                shape = RoundedCornerShape(6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .border(0.6.dp, ctaBg.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                                    .clickable {
+                                                        val safePeerUri = resolveLockedAndroidStoreUri(
+                                                            peer.appId,
+                                                            peer.url.ifBlank { peer.storeUrl }
+                                                        )
+                                                        if (safePeerUri != null) {
+                                                            val clip = target.copyToClipboard?.trim().orEmpty()
+                                                            if (clip.isNotEmpty()) {
+                                                                copyAdomaticText(context, clip, target.copiedToastText)
+                                                                copiedRecently = true
+                                                            }
+                                                            manager.recordClickForPeer(peer.appId)
+                                                            try {
+                                                                context.startActivity(
+                                                                    Intent(Intent.ACTION_VIEW, safePeerUri)
+                                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                )
+                                                            } catch (_: Exception) {}
+                                                        }
+                                                    }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = peerTitle,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = inkPrimary,
+                                                        lineHeight = 13.sp,
+                                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                                    )
+                                                    Text(
+                                                        text = target.installCta,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ctaBg
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1169,5 +1777,169 @@ private fun AdomaticAttributionFooterRow(
                 }
             }
         }
+    }
+}
+
+private val ADOMATIC_DANGLING_WORDS = setOf(
+    "ja", "tai", "sekä", "eli", "mutta", "kun",
+    "and", "or", "for", "with", "of", "in", "on", "to", "the", "a", "an"
+)
+
+private fun packAdomaticBalancedWords(words: List<String>, maxChars: Int): List<String> {
+    if (words.isEmpty()) return emptyList()
+    val greedy = mutableListOf<String>()
+    var cur = ""
+    for (w in words) {
+        val cand = if (cur.isEmpty()) w else "$cur $w"
+        if (cur.isEmpty() || cand.length <= maxChars) {
+            cur = cand
+        } else {
+            greedy.add(cur)
+            cur = w
+        }
+    }
+    if (cur.isNotEmpty()) greedy.add(cur)
+    val k = greedy.size
+    if (k <= 1) return greedy
+
+    val n = words.size
+    val totalLen = words.joinToString(" ").length.toDouble()
+    val target = totalLen / k
+    val inf = 1e15
+    val dp = Array(k + 1) { DoubleArray(n + 1) { inf } }
+    val parent = Array(k + 1) { IntArray(n + 1) { -1 } }
+    dp[0][0] = 0.0
+
+    for (c in 1..k) {
+        for (end in c..(n - (k - c))) {
+            for (start in (c - 1) until end) {
+                if (dp[c - 1][start] >= inf) continue
+                val seg = words.subList(start, end).joinToString(" ")
+                if (seg.length > maxChars && (end - start) > 1) continue
+                val diff = seg.length - target
+                val orphanPen = if (end - start == 1 && n >= k + 2) target * target * 0.35 else 0.0
+                val lw = words[end - 1].lowercase().replace(Regex("[^a-zäöå]"), "")
+                val dangPen = if (end < n && ADOMATIC_DANGLING_WORDS.contains(lw)) target * target * 0.45 else 0.0
+                val cost = dp[c - 1][start] + diff * diff + orphanPen + dangPen
+                if (cost < dp[c][end]) {
+                    dp[c][end] = cost
+                    parent[c][end] = start
+                }
+            }
+        }
+    }
+    if (dp[k][n] >= inf) return greedy
+    val out = ArrayDeque<String>()
+    var idx = n
+    for (c in k downTo 1) {
+        val st = parent[c][idx]
+        if (st < 0) return greedy
+        out.addFirst(words.subList(st, idx).joinToString(" "))
+        idx = st
+    }
+    return out.toList()
+}
+
+private fun splitAdomaticReadableChunks(rawText: String, maxChars: Int): List<String> {
+    val text = rawText.replace(Regex("\\s+"), " ").trim()
+    if (text.isEmpty() || maxChars < 8 || text.length <= maxChars) return listOf(text)
+    val sentenceRegex = Regex("[^.!?]+[.!?]+(?:\\s+|$)|[^.!?]+$")
+    val sentences = sentenceRegex.findAll(text).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
+    val units = mutableListOf<Pair<String, String>>()
+    val clauseSplitRegex = Regex("(?<=[,;:])\\s+|\\s+[·•|/]\\s+")
+    val sepRegex = Regex("\\s+([·•|/])\\s+")
+
+    for (sent in sentences) {
+        if (sent.length <= maxChars) {
+            units.add(sent to " ")
+            continue
+        }
+        val sepMatch = sepRegex.find(sent)
+        val listJoiner = if (sepMatch != null) " ${sepMatch.groupValues[1]} " else " "
+        val clauses = sent.split(clauseSplitRegex).map { it.trim() }.filter { it.isNotEmpty() }
+        clauses.forEachIndexed { j, cl ->
+            if (cl.length <= maxChars) {
+                units.add(cl to (if (j > 0) listJoiner else " "))
+            } else {
+                val packed = packAdomaticBalancedWords(cl.split(Regex("\\s+")).filter { it.isNotEmpty() }, maxChars)
+                packed.forEachIndexed { idxP, p ->
+                    units.add(p to (if (j > 0 && idxP == 0) listJoiner else " "))
+                }
+            }
+        }
+    }
+
+    val chunks = mutableListOf<String>()
+    var acc = ""
+    for ((u, joiner) in units) {
+        val cand = if (acc.isEmpty()) u else "$acc$joiner$u"
+        if (acc.isEmpty() || cand.length <= maxChars) {
+            acc = cand
+        } else {
+            chunks.add(acc)
+            acc = u
+        }
+    }
+    if (acc.isNotEmpty()) chunks.add(acc)
+    return if (chunks.isEmpty()) listOf(text) else chunks
+}
+
+@Composable
+private fun AdomaticFadeText(
+    text: String,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    color: Color,
+    lineHeight: TextUnit,
+    startOffsetMs: Long = 0L,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier = modifier) {
+        val availDp = maxWidth.value
+        val maxChars = remember(availDp, fontSize) {
+            if (availDp <= 20f) 40 else (availDp / (fontSize.value * 0.57f)).toInt().coerceAtLeast(10)
+        }
+        val chunks = remember(text, maxChars) { splitAdomaticReadableChunks(text, maxChars) }
+        var chunkIdx by remember(text, maxChars) { mutableStateOf(0) }
+        var visible by remember(text, maxChars) { mutableStateOf(true) }
+        val alphaVal by animateFloatAsState(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = tween(durationMillis = 220),
+            label = "aomTextFade"
+        )
+
+        LaunchedEffect(chunks, startOffsetMs) {
+            chunkIdx = 0
+            visible = true
+            if (chunks.size <= 1) return@LaunchedEffect
+            if (startOffsetMs > 0L) delay(startOffsetMs)
+            while (true) {
+                val cur = chunks.getOrElse(chunkIdx) { text }
+                val holdMs = (1350L + cur.length * 46L).coerceIn(2300L, 4000L)
+                delay(holdMs)
+                visible = false
+                delay(230L)
+                chunkIdx = (chunkIdx + 1) % chunks.size
+                visible = true
+            }
+        }
+
+        val shown = chunks.getOrElse(chunkIdx) { text }
+        val effectiveSp = if (shown.length > maxChars && maxChars >= 10) {
+            (fontSize.value * (maxChars.toFloat() / shown.length.toFloat())).coerceAtLeast(9.0f).sp
+        } else {
+            fontSize
+        }
+
+        Text(
+            text = shown,
+            fontSize = effectiveSp,
+            fontWeight = fontWeight,
+            color = color,
+            lineHeight = lineHeight,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.alpha(alphaVal)
+        )
     }
 }

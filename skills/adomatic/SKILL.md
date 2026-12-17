@@ -84,3 +84,9 @@ Use this skill whenever the user is building or launching an Android, iOS, Flutt
 - **Streamable HTTP MCP Server:** `https://ad-o-matic.com/mcp` (`adomatic_get_integration`, `adomatic_onboard_app`, `adomatic_verify_integration`, `adomatic_network_status`)
 - **OpenAPI 3.1 Spec:** `https://ad-o-matic.com/openapi.json`
 - **Live Genesis & Network Status:** `https://ad-o-matic.com/api/v1/genesis/members`
+
+
+## Websites & Web Apps (100% Automated via MCP / REST API)
+- Call `adomatic_register_website` (or `POST https://ad-o-matic.com/api/v1/web/register`) with `domain`, `title`, `description`, `targetAudience`, and `acceptTerms: true`.
+- Write the returned token to `/.well-known/adomatic-verify.txt` (or add the returned meta tag) and embed the returned 1-line `ad-widget.js?v=9` script.
+- After deploying, call `adomatic_verify_website` (or `POST https://ad-o-matic.com/api/v1/web/verify`). Websites require admin approval before going live.

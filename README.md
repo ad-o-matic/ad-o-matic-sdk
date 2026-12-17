@@ -1,4 +1,4 @@
-# Ad-o-matic | Autonomous 1-Line Free Mobile App Cross-Promotion (MCP + Single-File SDKs)
+# <img src="assets/icon-192.png" alt="Ad-o-matic" width="30" height="30" valign="middle" /> Ad-o-matic — Free Cross-Promotion for Mobile Apps & Websites (MCP + 1-Line SDKs)
 
 [![Ad-o-matic Genesis](https://ad-o-matic.com/badge/genesis.svg)](https://ad-o-matic.com)
 [![Zero-Tracking P2P](https://ad-o-matic.com/badge/zero-tracking.svg)](https://ad-o-matic.com/privacy.html)
@@ -193,3 +193,14 @@ Use [`sdk/ad-widget.js`](./sdk/ad-widget.js):
 ## License
 
 [MIT](./LICENSE)
+
+
+## Websites & Web Apps (100% AI-Agent Integration — Zero Forms, Zero Browser Needed)
+
+Run an indie tool, blog, map, or SaaS website? Your AI coding agent (Cursor, Claude Code, Antigravity, Copilot) can add the free zero-tracking banner completely autonomously via MCP (`https://ad-o-matic.com/mcp`) or REST API:
+
+1. **Register programmatically:** Call MCP tool `adomatic_register_website` (or `POST https://ad-o-matic.com/api/v1/web/register` with `domain`, `title`, `description`, `targetAudience`, `acceptTerms: true`).
+2. **Add ownership verification & 1-line script:** Save the returned verification token to `/.well-known/adomatic-verify.txt` (or `<meta name="adomatic-site-verification" ...>`) and embed the returned 1-line `<script async src="https://ad-o-matic.com/ad-widget.js?v=9" ...></script>`.
+3. **Verify after deploy:** Call MCP tool `adomatic_verify_website` (or `POST https://ad-o-matic.com/api/v1/web/verify`) to verify domain ownership and check approval status. Websites require admin approval before serving live impressions.
+
+All banners also include automatic non-truncating phrase paging with smooth fade transitions across Web, Android, iOS, Flutter, and React Native so copy never clips on narrow mobile screens.

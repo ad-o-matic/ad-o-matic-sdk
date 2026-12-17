@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.ad-o-matic/adomatic",
-  "title": "Ad-o-matic Free Mobile App Cross-Promotion",
-  "description": "Free 1-line P2P mobile app cross-promotion (Android, iOS, Flutter, React Native). Zero tracking.",
-  "version": "5.8.3",
+  "title": "Ad-o-matic Free Cross-Promotion (Apps & Websites)",
+  "description": "Free 1-line cross-promotion for mobile apps and verified websites via AI agents. Zero tracking.",
+  "version": "5.9.0",
   "websiteUrl": "https://ad-o-matic.com",
   "repository": {
     "url": "https://github.com/ad-o-matic/ad-o-matic-sdk",
@@ -12,7 +12,7 @@
   },
   "icons": [
     {
-      "src": "https://ad-o-matic.com/icon-512.png",
+      "src": "https://ad-o-matic.com/icon-512.png?v=2",
       "mimeType": "image/png",
       "sizes": ["512x512"]
     }

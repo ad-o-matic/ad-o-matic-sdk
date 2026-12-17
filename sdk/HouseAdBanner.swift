@@ -5,7 +5,7 @@ import StoreKit
 import UIKit
 #endif
 
-/// Ad-o-matic Zero-Dependency Single-File SwiftUI SDK (v5.9)
+/// Ad-o-matic Zero-Dependency Single-File SwiftUI SDK (v5.10)
 ///
 /// Official HTTPS Endpoint: https://ad-o-matic.com
 ///
@@ -120,6 +120,20 @@ private func parseUiConfig(_ dict: [String: Any]?) -> AdomaticUiConfig {
     )
 }
 
+public struct AdomaticPeerItem: Equatable {
+    public var appId: String
+    public var title: String
+    public var url: String
+    public var storeUrl: String
+
+    public init(appId: String, title: String, url: String = "", storeUrl: String = "") {
+        self.appId = appId
+        self.title = title
+        self.url = url
+        self.storeUrl = storeUrl
+    }
+}
+
 public struct AdomaticBannerModel: Equatable {
     public var campaignId: String?
     public var appId: String
@@ -143,6 +157,61 @@ public struct AdomaticBannerModel: Equatable {
     public var recheckAfterSeconds: Int = 60
     public var isSelfPreview: Bool = false
     public var uiConfig: AdomaticUiConfig = AdomaticUiConfig()
+    public var isKindergartenPeerPrompt: Bool = false
+    public var kgSetupStage: String? = nil
+    public var copyOnlyOnPress: Bool = false
+    public var isErrorBanner: Bool = false
+    public var errorCode: String? = nil
+    public var bannerSize: String = "320x50"
+    public var bannerType: String = "STRIP"
+    public var stepBadge: String? = nil
+    public var ctaLabel: String? = nil
+    public var setupInstruction: String? = nil
+    public var setupSteps: [String] = []
+    public var copyToClipboard: String? = nil
+    public var copyBadgeLabel: String = "Copy"
+    public var copiedToastText: String = "Copied"
+    public var missingPeers: [AdomaticPeerItem] = []
+}
+
+private func normalizeBannerSizeParam(_ raw: String?) -> (size: String, type: String) {
+    let clean = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    if clean == "BOX" || clean == "300X250" || clean == "MEDIUM_RECTANGLE" {
+        return ("300x250", "BOX")
+    }
+    if clean == "320X100" || clean == "LARGE_BANNER" { return ("320x100", "STRIP") }
+    if clean == "468X60" || clean == "FULL_BANNER" { return ("468x60", "STRIP") }
+    if clean == "728X90" || clean == "LEADERBOARD" { return ("728x90", "STRIP") }
+    return ("320x50", "STRIP")
+}
+
+private func isPlaceholderIosBundleId(_ bundleId: String) -> Bool {
+    let lower = bundleId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if lower.isEmpty { return true }
+    let prefixes = [
+        "com.example.", "org.example.", "net.example.", "io.example.",
+        "com.company.", "com.yourcompany.", "com.yourdomain.", "com.demo.",
+        "com.placeholder.", "com.sample.", "com.template.", "com.myorg.",
+        "com.myapp.", "io.studio.", "com.adomaticapp."
+    ]
+    if prefixes.contains(where: { lower.hasPrefix($0) }) { return true }
+    let exacts = [
+        "com.example", "com.company.app", "com.yourbrand.app",
+        "app.yourbrand", "com.exampleapp", "missing", "auto", "external_publisher"
+    ]
+    return exacts.contains(lower)
+}
+
+@discardableResult
+private func copyTextToClipboard(_ text: String?) -> Bool {
+    let clean = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !clean.isEmpty else { return false }
+    #if canImport(StoreKit) && os(iOS)
+    UIPasteboard.general.string = clean
+    return true
+    #else
+    return false
+    #endif
 }
 
 #if canImport(StoreKit) && os(iOS)
@@ -189,6 +258,12 @@ final class AdomaticBannerViewModel: ObservableObject {
     let bannerImageUrl: String?
     let targetAudience: String
     let developerId: String?
+    let crossPromoMode: String?
+    let kindergarten: Bool
+    let joinBetaPool: Bool
+    let continueTesting: Bool
+    let bannerSizeParam: String
+    let bannerTypeParam: String
     let fallbackAdmobUnitId: String?
     let hasFallback: Bool
     let onFallbackStateChanged: ((Bool, String?) -> Void)?
@@ -202,6 +277,11 @@ final class AdomaticBannerViewModel: ObservableObject {
         bannerImageUrl: String? = nil,
         targetAudience: String = "",
         developerId: String? = nil,
+        crossPromoMode: String? = nil,
+        kindergarten: Bool = true,
+        joinBetaPool: Bool = true,
+        continueTesting: Bool = false,
+        bannerSize: String = "320x50",
         fallbackAdmobUnitId: String? = nil,
         hasFallback: Bool = false,
         onFallbackStateChanged: ((Bool, String?) -> Void)? = nil
@@ -210,10 +290,17 @@ final class AdomaticBannerViewModel: ObservableObject {
         self.bannerImageUrl = bannerImageUrl?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.targetAudience = targetAudience.trimmingCharacters(in: .whitespacesAndNewlines)
         self.developerId = developerId
+        self.crossPromoMode = crossPromoMode?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.kindergarten = kindergarten
+        self.joinBetaPool = joinBetaPool
+        self.continueTesting = continueTesting
+        let normSize = normalizeBannerSizeParam(bannerSize)
+        self.bannerSizeParam = normSize.size
+        self.bannerTypeParam = normSize.type
         self.fallbackAdmobUnitId = fallbackAdmobUnitId?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.hasFallback = hasFallback || !(self.fallbackAdmobUnitId?.isEmpty ?? true)
         self.onFallbackStateChanged = onFallbackStateChanged
-        self.bundleId = Bundle.main.bundleIdentifier ?? "com.adomatic.iosapp"
+        self.bundleId = (Bundle.main.bundleIdentifier ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         self.appName = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
             ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
             ?? "App"
@@ -270,9 +357,12 @@ final class AdomaticBannerViewModel: ObservableObject {
         if let dev = developerId, !dev.isEmpty {
             req.setValue(dev, forHTTPHeaderField: "X-Developer-Id")
         }
+        if let mode = crossPromoMode, !mode.isEmpty {
+            req.setValue(mode, forHTTPHeaderField: "X-Cross-Promo-Mode")
+        }
     }
 
-    private func sendWithFailover(path: String, queryItems: [URLQueryItem]? = nil, method: String = "GET", jsonBody: [String: Any]? = nil) async -> Data? {
+    private func sendWithFailover(path: String, queryItems: [URLQueryItem]? = nil, method: String = "GET", jsonBody: [String: Any]? = nil) async -> (Int, Data?) {
         for base in candidateBases() {
             guard var comps = URLComponents(string: "\(base)\(path)") else { continue }
             if let q = queryItems { comps.queryItems = q }
@@ -288,13 +378,13 @@ final class AdomaticBannerViewModel: ObservableObject {
             do {
                 let (data, resp) = try await URLSession.shared.data(for: req)
                 if let code = (resp as? HTTPURLResponse)?.statusCode, (200...499).contains(code) {
-                    return code == 200 ? data : nil
+                    return (code, data)
                 }
             } catch {
                 continue
             }
         }
-        return nil
+        return (0, nil)
     }
 
     func fetchAd() async {
@@ -306,9 +396,14 @@ final class AdomaticBannerViewModel: ObservableObject {
             URLQueryItem(name: "buildBannerText", value: bannerText),
             URLQueryItem(name: "platform", value: "ios"),
             URLQueryItem(name: "lang", value: langCode),
+            URLQueryItem(name: "bannerSize", value: bannerSizeParam),
             URLQueryItem(name: "appVersionCode", value: buildNumber),
-            URLQueryItem(name: "isDebugBuild", value: isDebugBuild ? "1" : "0")
+            URLQueryItem(name: "isDebugBuild", value: isDebugBuild ? "1" : "0"),
+            URLQueryItem(name: "kindergarten", value: (kindergarten && joinBetaPool) ? "1" : "0")
         ]
+        if continueTesting {
+            items.append(URLQueryItem(name: "continueTesting", value: "1"))
+        }
         if let cid = lastCampaignId, !cid.isEmpty {
             items.append(URLQueryItem(name: "excludeCampaignId", value: cid))
         }
@@ -321,6 +416,9 @@ final class AdomaticBannerViewModel: ObservableObject {
         if let dev = developerId, !dev.isEmpty {
             items.append(URLQueryItem(name: "developerId", value: dev))
         }
+        if let mode = crossPromoMode, !mode.isEmpty {
+            items.append(URLQueryItem(name: "crossPromoMode", value: mode))
+        }
         if hasFallback {
             items.append(URLQueryItem(name: "hasFallback", value: "1"))
         }
@@ -328,7 +426,8 @@ final class AdomaticBannerViewModel: ObservableObject {
             items.append(URLQueryItem(name: "fallbackAdmobUnitId", value: fbId))
         }
 
-        guard let data = await sendWithFailover(path: "/api/v1/ad/request", queryItems: items),
+        let (statusCode, rawData) = await sendWithFailover(path: "/api/v1/ad/request", queryItems: items)
+        guard let data = rawData,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
 
         let fallbackType = (root["fallbackType"] as? String) ?? "NONE"
@@ -344,6 +443,88 @@ final class AdomaticBannerViewModel: ObservableObject {
                 self.onFallbackStateChanged?(nowInFallback, resolvedAdmobId ?? self.fallbackAdmobUnitId)
             }
         }
+
+        let rootEligible = (root["eligible"] as? Bool) ?? true
+        let isErrorPayload = (statusCode >= 400 && statusCode <= 499)
+            || ((root["isErrorBanner"] as? Bool) == true)
+            || !rootEligible
+            || (root["errorCode"] as? String)?.isEmpty == false
+
+        if isErrorPayload {
+            let isPlaceholderPkg = isPlaceholderIosBundleId(bundleId)
+            let devVisible = isDebugBuild || isPlaceholderPkg
+            let uiStrings = root["uiStrings"] as? [String: Any]
+            let uiConfig = parseUiConfig(root["uiConfig"] as? [String: Any])
+            if devVisible {
+                let errAd = root["ad"] as? [String: Any]
+                let errCode = (root["errorCode"] as? String) ?? (errAd?["errorCode"] as? String)
+                let rejReason = (root["rejectionReason"] as? String) ?? (root["error"] as? String) ?? ""
+                let remediation = (root["remediation"] as? String) ?? ""
+                let title = ((errAd?["title"] as? String)?.isEmpty == false ? errAd?["title"] as? String : nil)
+                    ?? (errCode ?? "Ad-o-matic Setup Notice")
+                let desc = ((errAd?["description"] as? String)?.isEmpty == false ? errAd?["description"] as? String : nil)
+                    ?? (!rejReason.isEmpty ? rejReason : "App is not eligible for live rotation yet.")
+                let instr = ((errAd?["setupInstruction"] as? String) ?? (root["setupInstruction"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    ?? (!remediation.isEmpty ? remediation : nil)
+                let rawSteps = (errAd?["setupSteps"] as? [String]) ?? (root["setupSteps"] as? [String]) ?? (!remediation.isEmpty ? [remediation] : [])
+                let badge = (errAd?["stepBadge"] as? String) ?? (root["stepBadge"] as? String)
+                    ?? (uiStrings?["errorBadge"] as? String) ?? "ERR"
+                let ctaText = (errAd?["ctaLabel"] as? String) ?? (root["ctaLabel"] as? String)
+                    ?? (uiStrings?["fixErrorCta"] as? String) ?? "Docs"
+                let clipText = ((errAd?["copyToClipboard"] as? String) ?? (root["copyToClipboard"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.nonce = nil
+                self.clickNonce = nil
+                self.reportNonce = nil
+                self.ad = AdomaticBannerModel(
+                    campaignId: nil,
+                    appId: bundleId.isEmpty ? "missing" : bundleId,
+                    title: title,
+                    description: desc,
+                    iconUrl: "",
+                    customBannerUrl: nil,
+                    storeUrl: (errAd?["storeUrl"] as? String) ?? "https://ad-o-matic.com/llms.txt",
+                    bannerTheme: "modern_clean",
+                    isGenesisMember: false,
+                    adBadge: (uiStrings?["errorBadge"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "ERR",
+                    installCta: ctaText,
+                    reportTitle: (uiStrings?["reportTitle"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Report Ad",
+                    reportPrompt: (uiStrings?["reportPrompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Report this notice?",
+                    cancelLabel: (uiStrings?["cancelBtn"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Cancel",
+                    reportLabel: (uiStrings?["confirmReportBtn"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Report",
+                    active: true,
+                    fallbackType: "NONE",
+                    admobUnitId: admobId ?? self.fallbackAdmobUnitId,
+                    capReached: false,
+                    recheckAfterSeconds: recheckSec,
+                    isSelfPreview: true,
+                    uiConfig: uiConfig,
+                    isKindergartenPeerPrompt: false,
+                    isErrorBanner: true,
+                    errorCode: errCode,
+                    bannerSize: (errAd?["bannerSize"] as? String) ?? (root["bannerSize"] as? String) ?? bannerSizeParam,
+                    bannerType: (errAd?["bannerType"] as? String) ?? (root["bannerType"] as? String) ?? bannerTypeParam,
+                    stepBadge: badge,
+                    ctaLabel: ctaText,
+                    setupInstruction: instr,
+                    setupSteps: rawSteps.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
+                    copyToClipboard: (clipText?.isEmpty == false) ? clipText : nil,
+                    copyBadgeLabel: (errAd?["copyBadgeLabel"] as? String) ?? (root["copyBadgeLabel"] as? String)
+                        ?? (uiStrings?["copyGroupBtn"] as? String) ?? "Copy",
+                    copiedToastText: (errAd?["copiedToastText"] as? String) ?? (root["copiedToastText"] as? String)
+                        ?? (uiStrings?["copiedToast"] as? String) ?? "Copied",
+                    missingPeers: []
+                )
+            } else {
+                self.ad.active = false
+                self.ad.fallbackType = hasFallback && !(fallbackAdmobUnitId ?? "").isEmpty ? "ADMOB_MEDIATION" : "CLEAN_UI_HIDE"
+                self.ad.admobUnitId = admobId ?? self.fallbackAdmobUnitId
+                self.ad.recheckAfterSeconds = recheckSec
+                notifyFallbackTransition(true, self.ad.admobUnitId)
+            }
+            return
+        }
+
+        if statusCode != 200 { return }
 
         if capReachedFlag || hideSlotFlag || ((root["ad"] as? [String: Any]) == nil && (fallbackType == "CLEAN_UI_HIDE" || fallbackType == "ADMOB_MEDIATION")) {
             self.ad.active = false
@@ -378,6 +559,36 @@ final class AdomaticBannerViewModel: ObservableObject {
             }
         }
 
+        let setupInstr = ((adObj["setupInstruction"] as? String) ?? (root["setupInstruction"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSetupInstr = (setupInstr?.isEmpty == false) ? setupInstr : nil
+        let rawSteps = (adObj["setupSteps"] as? [String]) ?? (root["setupSteps"] as? [String]) ?? []
+        let cleanSteps = rawSteps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let rawStepBadge = ((adObj["stepBadge"] as? String) ?? (root["stepBadge"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawCtaLabel = ((adObj["ctaLabel"] as? String) ?? (root["ctaLabel"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawClip = ((adObj["copyToClipboard"] as? String) ?? (root["copyToClipboard"] as? String) ?? (root["clipboardText"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawKgStage = ((adObj["kgSetupStage"] as? String) ?? (root["kgSetupStage"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawCopyOnlyOnPress = (adObj["copyOnlyOnPress"] as? Bool) ?? (root["copyOnlyOnPress"] as? Bool) ?? false
+        let rawCopyBtn = ((adObj["copyBadgeLabel"] as? String) ?? (root["copyBadgeLabel"] as? String) ?? (uiStrings?["copyGroupBtn"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawCopiedToast = ((adObj["copiedToastText"] as? String) ?? (root["copiedToastText"] as? String) ?? (uiStrings?["copiedToast"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawPeers = (adObj["missingPeers"] as? [[String: Any]]) ?? (root["missingPeers"] as? [[String: Any]]) ?? []
+        let parsedPeers: [AdomaticPeerItem] = rawPeers.compactMap { item in
+            guard let pid = (item["appId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !pid.isEmpty else {
+                return nil
+            }
+            return AdomaticPeerItem(
+                appId: pid,
+                title: (item["title"] as? String) ?? pid,
+                url: (item["url"] as? String) ?? "",
+                storeUrl: (item["storeUrl"] as? String) ?? ""
+            )
+        }
+        let isKgPrompt = ((adObj["isKindergartenPeerPrompt"] as? Bool) ?? (root["kindergartenPeerPrompt"] as? Bool) ?? false) || !parsedPeers.isEmpty
+
         self.ad = AdomaticBannerModel(
             campaignId: cid,
             appId: adAppId,
@@ -389,7 +600,9 @@ final class AdomaticBannerViewModel: ObservableObject {
             bannerTheme: (adObj["bannerTheme"] as? String) ?? "modern_clean",
             isGenesisMember: (adObj["isGenesisMember"] as? Bool) ?? false,
             adBadge: (uiStrings?["adBadge"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "AD",
-            installCta: (uiStrings?["installCta"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Install",
+            installCta: (rawCtaLabel?.isEmpty == false ? rawCtaLabel : nil)
+                ?? (uiStrings?["installCta"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? "Install",
             reportTitle: (uiStrings?["reportTitle"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Report Ad",
             reportPrompt: (uiStrings?["reportPrompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Report this ad for inappropriate content or a broken link?",
             cancelLabel: (uiStrings?["cancelBtn"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Cancel",
@@ -400,7 +613,22 @@ final class AdomaticBannerViewModel: ObservableObject {
             capReached: false,
             recheckAfterSeconds: recheckSec,
             isSelfPreview: isPreview,
-            uiConfig: uiConfig
+            uiConfig: uiConfig,
+            isKindergartenPeerPrompt: isKgPrompt,
+            kgSetupStage: (rawKgStage?.isEmpty == false) ? rawKgStage : nil,
+            copyOnlyOnPress: rawCopyOnlyOnPress,
+            isErrorBanner: (adObj["isErrorBanner"] as? Bool) ?? false,
+            errorCode: (adObj["errorCode"] as? String),
+            bannerSize: (adObj["bannerSize"] as? String) ?? (root["bannerSize"] as? String) ?? bannerSizeParam,
+            bannerType: (adObj["bannerType"] as? String) ?? (root["bannerType"] as? String) ?? bannerTypeParam,
+            stepBadge: (rawStepBadge?.isEmpty == false) ? rawStepBadge : nil,
+            ctaLabel: (rawCtaLabel?.isEmpty == false) ? rawCtaLabel : nil,
+            setupInstruction: cleanSetupInstr,
+            setupSteps: cleanSteps,
+            copyToClipboard: (rawClip?.isEmpty == false) ? rawClip : nil,
+            copyBadgeLabel: (rawCopyBtn?.isEmpty == false) ? (rawCopyBtn ?? "Copy") : "Copy",
+            copiedToastText: (rawCopiedToast?.isEmpty == false) ? (rawCopiedToast ?? "Copied") : "Copied",
+            missingPeers: parsedPeers
         )
         let nowInFallback = (fallbackType == "ADMOB_MEDIATION" && hasFallback)
         notifyFallbackTransition(nowInFallback, self.ad.admobUnitId)
@@ -421,21 +649,23 @@ final class AdomaticBannerViewModel: ObservableObject {
     func verifyImpression() async {
         guard let n = nonce else { return }
         nonce = nil
+        let isBox = bannerTypeParam == "BOX"
         let payload: [String: Any] = [
             "apiKey": "auto",
             "nonce": n,
             "viewDurationSeconds": 2.2,
-            "bannerSize": "320x50",
+            "bannerSize": bannerSizeParam,
             "packageName": bundleId,
-            "renderedWidthDp": 320,
-            "renderedHeightDp": 58,
+            "renderedWidthDp": isBox ? 300 : 320,
+            "renderedHeightDp": isBox ? 250 : 58,
             "visibleRatio": 1.0
         ]
         _ = await sendWithFailover(path: "/api/v1/ad/verify", method: "POST", jsonBody: payload)
     }
 
-    func recordClick() {
+    func recordClick(refreshDelaySeconds: UInt64 = 0) {
         guard let n = clickNonce else { return }
+        clickNonce = nil
         let targetId = ad.campaignId ?? ad.appId
         let peerId = ad.appId
         Task {
@@ -447,6 +677,9 @@ final class AdomaticBannerViewModel: ObservableObject {
                 "packageName": bundleId
             ]
             _ = await sendWithFailover(path: "/api/v1/ad/click", method: "POST", jsonBody: payload)
+            if refreshDelaySeconds > 0 {
+                try? await Task.sleep(nanoseconds: refreshDelaySeconds * 1_000_000_000)
+            }
             await fetchAd()
         }
     }
@@ -467,8 +700,17 @@ final class AdomaticBannerViewModel: ObservableObject {
     }
 }
 
-private func resolveLockedIosAppStoreURL(adAppId: String, rawStoreUrl: String) -> URL? {
+private func resolveLockedIosAppStoreURL(adAppId: String, rawStoreUrl: String, isErrorBanner: Bool = false) -> URL? {
     let trimmed = rawStoreUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+    if isErrorBanner {
+        if let comps = URLComponents(string: trimmed),
+           comps.scheme?.lowercased() == "https",
+           let host = comps.host?.lowercased(),
+           (host == "ad-o-matic.com" || host == "apps.apple.com") {
+            return comps.url
+        }
+        return URL(string: "https://ad-o-matic.com/llms.txt")
+    }
     if adAppId == "aom_founder_treasury" {
         if let comps = URLComponents(string: trimmed),
            comps.scheme?.lowercased() == "https",
@@ -477,6 +719,13 @@ private func resolveLockedIosAppStoreURL(adAppId: String, rawStoreUrl: String) -
             return URL(string: "https://apps.apple.com\(comps.path)")
         }
         return URL(string: "https://ad-o-matic.com/")
+    }
+    if let comps = URLComponents(string: trimmed),
+       comps.scheme?.lowercased() == "https",
+       let host = comps.host?.lowercased(),
+       (host == "ad-o-matic.com" || host == "www.ad-o-matic.com"),
+       (comps.path == "/play-console-setup" || comps.path == "/google-group-setup") {
+        return comps.url
     }
     guard let comps = URLComponents(string: trimmed),
           comps.scheme?.lowercased() == "https",
@@ -684,9 +933,11 @@ public struct HouseAdBanner<FallbackContent: View>: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @State private var showReportAlert = false
+    @State private var copiedRecently = false
     private let bannerImageFit: String
     private let bannerHeight: CGFloat
     private let useStoreOverlay: Bool
+    private let bannerSize: String
     private let fallbackAdmobUnitId: String?
     private let fallbackContent: ((String?) -> FallbackContent)?
 
@@ -698,6 +949,11 @@ public struct HouseAdBanner<FallbackContent: View>: View {
         useStoreOverlay: Bool,
         targetAudience: String,
         developerId: String?,
+        crossPromoMode: String?,
+        kindergarten: Bool,
+        joinBetaPool: Bool,
+        continueTesting: Bool,
+        bannerSize: String,
         fallbackAdmobUnitId: String?,
         onFallbackStateChanged: ((Bool, String?) -> Void)?,
         resolvedFallbackContent: ((String?) -> FallbackContent)?
@@ -705,6 +961,7 @@ public struct HouseAdBanner<FallbackContent: View>: View {
         self.bannerImageFit = bannerImageFit
         self.bannerHeight = min(max(bannerHeight, 50), 120)
         self.useStoreOverlay = useStoreOverlay
+        self.bannerSize = normalizeBannerSizeParam(bannerSize).size
         self.fallbackAdmobUnitId = fallbackAdmobUnitId
         self.fallbackContent = resolvedFallbackContent
         let cleanId = fallbackAdmobUnitId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -713,6 +970,11 @@ public struct HouseAdBanner<FallbackContent: View>: View {
             bannerImageUrl: bannerImageUrl,
             targetAudience: targetAudience,
             developerId: developerId,
+            crossPromoMode: crossPromoMode,
+            kindergarten: kindergarten,
+            joinBetaPool: joinBetaPool,
+            continueTesting: continueTesting,
+            bannerSize: bannerSize,
             fallbackAdmobUnitId: fallbackAdmobUnitId,
             hasFallback: (resolvedFallbackContent != nil) || !cleanId.isEmpty,
             onFallbackStateChanged: onFallbackStateChanged
@@ -727,6 +989,11 @@ public struct HouseAdBanner<FallbackContent: View>: View {
         useStoreOverlay: Bool = true,
         targetAudience: String = "",
         developerId: String? = nil,
+        crossPromoMode: String? = nil,
+        kindergarten: Bool = true,
+        joinBetaPool: Bool = true,
+        continueTesting: Bool = false,
+        bannerSize: String = "320x50",
         fallbackAdmobUnitId: String? = nil,
         onFallbackStateChanged: ((Bool, String?) -> Void)? = nil,
         @ViewBuilder fallbackContent: @escaping (String?) -> FallbackContent
@@ -739,6 +1006,11 @@ public struct HouseAdBanner<FallbackContent: View>: View {
             useStoreOverlay: useStoreOverlay,
             targetAudience: targetAudience,
             developerId: developerId,
+            crossPromoMode: crossPromoMode,
+            kindergarten: kindergarten,
+            joinBetaPool: joinBetaPool,
+            continueTesting: continueTesting,
+            bannerSize: bannerSize,
             fallbackAdmobUnitId: fallbackAdmobUnitId,
             onFallbackStateChanged: onFallbackStateChanged,
             resolvedFallbackContent: Optional.some(fallbackContent)
@@ -747,6 +1019,114 @@ public struct HouseAdBanner<FallbackContent: View>: View {
 
     private var isInFallback: Bool {
         !vm.ad.active || vm.ad.fallbackType == "CLEAN_UI_HIDE" || (vm.ad.fallbackType == "ADMOB_MEDIATION" && (vm.ad.capReached || fallbackContent != nil))
+    }
+
+    private var isCopyOnlyStage: Bool {
+        vm.ad.copyOnlyOnPress ||
+        vm.ad.kgSetupStage == "ADD_PLAY_CONSOLE_GROUP" ||
+        vm.ad.kgSetupStage == "BETA_ACCESS_UNREACHABLE"
+    }
+
+    private func triggerClipboardCopyIfAvailable() {
+        guard let clip = vm.ad.copyToClipboard, !clip.isEmpty else { return }
+        if copyTextToClipboard(clip) {
+            copiedRecently = true
+            Task {
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                await MainActor.run { copiedRecently = false }
+            }
+        }
+    }
+
+    private func handleCopyInBannerTap() {
+        triggerClipboardCopyIfAvailable()
+        if isCopyOnlyStage && !vm.ad.isErrorBanner {
+            vm.recordClick(refreshDelaySeconds: 3)
+        }
+    }
+
+    private func handleBannerTap() {
+        if isCopyOnlyStage {
+            handleCopyInBannerTap()
+            return
+        }
+        triggerClipboardCopyIfAvailable()
+        if let target = resolveLockedIosAppStoreURL(
+            adAppId: vm.ad.appId,
+            rawStoreUrl: vm.ad.storeUrl,
+            isErrorBanner: vm.ad.isErrorBanner
+        ) {
+            if !vm.ad.isErrorBanner {
+                vm.recordClick()
+            }
+            if useStoreOverlay && !vm.ad.isErrorBanner {
+                presentIosStoreOverlay(for: target) { fallbackUrl in openURL(fallbackUrl) }
+            } else {
+                openURL(target)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func copyChipView(ctaColor: Color, inkPrimary: Color) -> some View {
+        if let clip = vm.ad.copyToClipboard, !clip.isEmpty {
+            Button {
+                handleCopyInBannerTap()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: copiedRecently ? "checkmark.circle.fill" : "doc.on.doc")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(copiedRecently ? Color(red: 0.08, green: 0.56, blue: 0.34) : ctaColor)
+                    Text(clip)
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .foregroundColor(inkPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text(copiedRecently ? vm.ad.copiedToastText : vm.ad.copyBadgeLabel)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(copiedRecently ? Color(red: 0.08, green: 0.56, blue: 0.34) : ctaColor)
+                        .clipShape(Capsule())
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(ctaColor.opacity(0.09))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(ctaColor.opacity(0.35), lineWidth: 0.8))
+                .cornerRadius(7)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func setupStepsView(steps: [String], ctaColor: Color, inkPrimary: Color, compact: Bool) -> some View {
+        if !steps.isEmpty {
+            VStack(alignment: .leading, spacing: compact ? 3.5 : 5) {
+                ForEach(Array(steps.prefix(compact ? 3 : 4).enumerated()), id: \.offset) { idx, step in
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("\(idx + 1)")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 15, height: 15)
+                            .background(ctaColor)
+                            .clipShape(Circle())
+                        Text(step)
+                            .font(.system(size: compact ? 9.5 : 10, weight: .medium))
+                            .foregroundColor(inkPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, compact ? 5 : 7)
+            .background(ctaColor.opacity(0.07))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(ctaColor.opacity(0.22), lineWidth: 0.7))
+            .cornerRadius(7)
+        }
     }
 
     public var body: some View {
@@ -759,115 +1139,320 @@ public struct HouseAdBanner<FallbackContent: View>: View {
             } else {
             let uiCfg = vm.ad.uiConfig
             let palette = resolveThemePalette(theme: vm.ad.bannerTheme, systemDark: colorScheme == .dark, uiConfig: uiCfg)
-            let surfaceBg = palette.surfaceBg
-            let borderCol = palette.borderCol
-            let inkPrimary = palette.inkPrimary
-            let inkSecondary = palette.inkSecondary
-            let ctaBg = palette.ctaBg
-            let hairlineColor = palette.hairlineColor
+            let isErr = vm.ad.isErrorBanner
+            let isDark = colorScheme == .dark
+            let surfaceBg = isErr
+                ? (isDark ? Color(red: 0.16, green: 0.07, blue: 0.08) : Color(red: 0.996, green: 0.949, blue: 0.949))
+                : palette.surfaceBg
+            let borderCol = isErr
+                ? (isDark ? Color(red: 0.937, green: 0.267, blue: 0.267) : Color(red: 0.863, green: 0.149, blue: 0.149))
+                : palette.borderCol
+            let inkPrimary = isErr
+                ? (isDark ? Color(red: 0.996, green: 0.886, blue: 0.886) : Color(red: 0.498, green: 0.114, blue: 0.114))
+                : palette.inkPrimary
+            let inkSecondary = isErr
+                ? (isDark ? Color(red: 0.988, green: 0.647, blue: 0.647) : Color(red: 0.60, green: 0.106, blue: 0.106))
+                : palette.inkSecondary
+            let ctaBg = isErr
+                ? (isDark ? Color(red: 0.937, green: 0.267, blue: 0.267) : Color(red: 0.863, green: 0.149, blue: 0.149))
+                : palette.ctaBg
+            let hairlineColor = isErr ? borderCol.opacity(0.28) : palette.hairlineColor
+            let isBoxMode = (vm.ad.bannerType.uppercased() == "BOX") || (bannerSize == "300x250")
+            let copiedShort = "✓ " + (vm.ad.copiedToastText.split(separator: ":").first?.split(separator: " ").first.map(String.init) ?? "OK")
+            let primaryCtaLabel = (isCopyOnlyStage && copiedRecently)
+                ? copiedShort
+                : ((vm.ad.ctaLabel?.isEmpty == false) ? (vm.ad.ctaLabel ?? vm.ad.installCta) : vm.ad.installCta)
+            let effectiveCtaBg = (isCopyOnlyStage && copiedRecently) ? Color(red: 0.02, green: 0.59, blue: 0.41) : ctaBg
 
             VStack(spacing: 0) {
-                ZStack(alignment: .topTrailing) {
-                    VStack(spacing: 0) {
-                        if let customStr = vm.ad.customBannerUrl, let customURL = URL(string: customStr), customStr.hasPrefix("https") {
+                if isBoxMode {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .center, spacing: 6) {
+                            Text(vm.ad.adBadge)
+                                .font(.system(size: 8, weight: .bold))
+                                .tracking(0.4)
+                                .foregroundColor(isErr ? .white : inkSecondary.opacity(0.9))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(isErr ? ctaBg : inkSecondary.opacity(0.1))
+                                .cornerRadius(4)
+
+                            if let sBadge = vm.ad.stepBadge, !sBadge.isEmpty {
+                                Text(sBadge)
+                                    .font(.system(size: 8, weight: .bold))
+                                    .tracking(0.35)
+                                    .foregroundColor(ctaBg)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(ctaBg.opacity(0.12))
+                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(ctaBg.opacity(0.35), lineWidth: 0.6))
+                                    .cornerRadius(4)
+                            }
+
+                            Spacer()
+
+                            if !isErr {
+                                Button {
+                                    showReportAlert = true
+                                } label: {
+                                    Image(systemName: "info.circle")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(inkSecondary.opacity(0.5))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(vm.ad.reportTitle)
+                            }
+                        }
+
+                        if let customStr = vm.ad.customBannerUrl, let customURL = URL(string: customStr), customStr.hasPrefix("https") && !isErr && !vm.ad.isKindergartenPeerPrompt {
                             AsyncImage(url: customURL) { img in
-                                if bannerImageFit.lowercased() == "contain" {
-                                    img.resizable().scaledToFit()
-                                } else {
-                                    img.resizable().scaledToFill()
-                                }
+                                img.resizable().scaledToFill()
                             } placeholder: {
-                                Color.gray.opacity(0.12).frame(height: bannerHeight)
+                                Color.gray.opacity(0.12)
                             }
-                            .frame(maxWidth: .infinity, height: bannerHeight)
-                            .background(surfaceBg)
-                            .clipped()
-                        } else {
-                            HStack(alignment: .center, spacing: 10) {
-                                if let iconURL = URL(string: vm.ad.iconUrl), vm.ad.iconUrl.hasPrefix("https") {
-                                    AsyncImage(url: iconURL) { img in
+                            .frame(maxWidth: .infinity, height: 112)
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                        }
+
+                        HStack(alignment: .top, spacing: 10) {
+                            if let iconURL = URL(string: vm.ad.iconUrl), vm.ad.iconUrl.hasPrefix("https") && !isErr {
+                                AsyncImage(url: iconURL) { img in
+                                    img.resizable().scaledToFill()
+                                } placeholder: {
+                                    Color.gray.opacity(0.16)
+                                }
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 9))
+                            } else {
+                                #if canImport(StoreKit) && os(iOS)
+                                if !isErr && vm.ad.isSelfPreview, let localIcon = vm.hostIconImage {
+                                    Image(uiImage: localIcon)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 44, height: 44)
+                                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                                } else if isErr {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 22))
+                                        .foregroundColor(ctaBg)
+                                        .frame(width: 36, height: 36)
+                                }
+                                #endif
+                            }
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(vm.ad.title)
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(inkPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                if !vm.ad.description.isEmpty {
+                                    Text(vm.ad.description)
+                                        .font(.system(size: 10.5, weight: .regular))
+                                        .foregroundColor(inkSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+
+                        if !vm.ad.setupSteps.isEmpty {
+                            setupStepsView(steps: vm.ad.setupSteps, ctaColor: ctaBg, inkPrimary: inkPrimary, compact: false)
+                        } else if let setupInstr = vm.ad.setupInstruction, !setupInstr.isEmpty {
+                            Text(setupInstr)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(inkPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(ctaBg.opacity(0.08))
+                                .cornerRadius(7)
+                        }
+
+                        copyChipView(ctaColor: ctaBg, inkPrimary: inkPrimary)
+
+                        Button {
+                            handleBannerTap()
+                        } label: {
+                            Text(primaryCtaLabel)
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(effectiveCtaBg)
+                                .clipShape(RoundedRectangle(cornerRadius: 7))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, minHeight: 220, alignment: .topLeading)
+                } else {
+                    ZStack(alignment: .topTrailing) {
+                        VStack(spacing: 0) {
+                            if let customStr = vm.ad.customBannerUrl, let customURL = URL(string: customStr), customStr.hasPrefix("https") && !isErr {
+                                AsyncImage(url: customURL) { img in
+                                    if bannerImageFit.lowercased() == "contain" {
+                                        img.resizable().scaledToFit()
+                                    } else {
                                         img.resizable().scaledToFill()
-                                    } placeholder: {
-                                        Color.gray.opacity(0.16)
                                     }
-                                    .frame(width: 40, height: 40)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                } else {
-                                    #if canImport(StoreKit) && os(iOS)
-                                    if vm.ad.isSelfPreview, let localIcon = vm.hostIconImage {
-                                        Image(uiImage: localIcon)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: 40, height: 40)
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    }
-                                    #endif
+                                } placeholder: {
+                                    Color.gray.opacity(0.12).frame(height: bannerHeight)
                                 }
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 5) {
-                                        Text(vm.ad.adBadge)
-                                            .font(.system(size: 7.5, weight: .semibold))
-                                            .tracking(0.4)
-                                            .foregroundColor(inkSecondary.opacity(0.85))
-                                            .padding(.horizontal, 4)
-                                            .padding(.vertical, 1)
-                                            .background(inkSecondary.opacity(0.08))
-                                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(inkSecondary.opacity(0.35), lineWidth: 0.6))
-                                            .cornerRadius(3)
-
-                                        Text(vm.ad.title)
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(inkPrimary)
-                                            .lineLimit(1)
-                                    }
-                                    .padding(.trailing, 14)
-
-                                    if !vm.ad.description.isEmpty {
-                                        Text(vm.ad.description)
-                                            .font(.system(size: 10.5, weight: .regular))
-                                            .foregroundColor(inkSecondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-
-                                Text(vm.ad.installCta)
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4.5)
-                                    .background(ctaBg)
-                                    .clipShape(Capsule())
+                                .frame(maxWidth: .infinity, height: bannerHeight)
+                                .background(surfaceBg)
+                                .clipped()
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .frame(maxWidth: .infinity, minHeight: 54)
-                        }
-                    }
+                            if (vm.ad.customBannerUrl ?? "").isEmpty || !(vm.ad.customBannerUrl ?? "").hasPrefix("https") || vm.ad.isKindergartenPeerPrompt || isErr {
+                                HStack(alignment: .center, spacing: 10) {
+                                    if let iconURL = URL(string: vm.ad.iconUrl), vm.ad.iconUrl.hasPrefix("https") && !isErr {
+                                        AsyncImage(url: iconURL) { img in
+                                            img.resizable().scaledToFill()
+                                        } placeholder: {
+                                            Color.gray.opacity(0.16)
+                                        }
+                                        .frame(width: 40, height: 40)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    } else {
+                                        #if canImport(StoreKit) && os(iOS)
+                                        if !isErr && vm.ad.isSelfPreview, let localIcon = vm.hostIconImage {
+                                            Image(uiImage: localIcon)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 40, height: 40)
+                                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        } else if isErr {
+                                            Image(systemName: "exclamationmark.triangle.fill")
+                                                .font(.system(size: 18))
+                                                .foregroundColor(ctaBg)
+                                                .frame(width: 30, height: 30)
+                                        }
+                                        #endif
+                                    }
 
-                    Button {
-                        showReportAlert = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 10))
-                            .foregroundColor(inkSecondary.opacity(0.42))
-                            .padding(5)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(vm.ad.reportTitle)
-                }
-                .contentShape(Rectangle())
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Sponsored app: \(vm.ad.title)")
-                .onTapGesture {
-                    if let target = resolveLockedIosAppStoreURL(adAppId: vm.ad.appId, rawStoreUrl: vm.ad.storeUrl) {
-                        vm.recordClick()
-                        if useStoreOverlay {
-                            presentIosStoreOverlay(for: target) { fallbackUrl in openURL(fallbackUrl) }
-                        } else {
-                            openURL(target)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(alignment: .center, spacing: 5) {
+                                            Text(vm.ad.adBadge)
+                                                .font(.system(size: 7.5, weight: .semibold))
+                                                .tracking(0.4)
+                                                .foregroundColor(isErr ? .white : inkSecondary.opacity(0.85))
+                                                .padding(.horizontal, 4)
+                                                .padding(.vertical, 1)
+                                                .background(isErr ? ctaBg : inkSecondary.opacity(0.08))
+                                                .overlay(RoundedRectangle(cornerRadius: 3).stroke((isErr ? ctaBg : inkSecondary).opacity(0.35), lineWidth: 0.6))
+                                                .cornerRadius(3)
+
+                                            if let sBadge = vm.ad.stepBadge, !sBadge.isEmpty {
+                                                Text(sBadge)
+                                                    .font(.system(size: 7.5, weight: .bold))
+                                                    .foregroundColor(ctaBg)
+                                                    .padding(.horizontal, 4)
+                                                    .padding(.vertical, 1)
+                                                    .background(ctaBg.opacity(0.12))
+                                                    .cornerRadius(3)
+                                            }
+
+                                            AdomaticFadeText(
+                                                text: vm.ad.title,
+                                                fontSize: 12,
+                                                weight: .semibold,
+                                                color: inkPrimary,
+                                                startOffsetMs: 0
+                                            )
+                                        }
+                                        .padding(.trailing, 14)
+
+                                        if !vm.ad.description.isEmpty {
+                                            AdomaticFadeText(
+                                                text: vm.ad.description,
+                                                fontSize: 10.6,
+                                                weight: .regular,
+                                                color: inkSecondary,
+                                                startOffsetMs: 500
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(minLength: 4)
+
+                                    Text(primaryCtaLabel)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4.5)
+                                        .background(effectiveCtaBg)
+                                        .clipShape(Capsule())
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, minHeight: 54)
+                            }
+                        }
+
+                        if !isErr {
+                            Button {
+                                showReportAlert = true
+                            } label: {
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(inkSecondary.opacity(0.42))
+                                    .padding(5)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(vm.ad.reportTitle)
                         }
                     }
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Sponsored app: \(vm.ad.title)")
+                    .onTapGesture {
+                        handleBannerTap()
+                    }
+                }
+
+                if !isBoxMode && (!vm.ad.setupSteps.isEmpty || (vm.ad.copyToClipboard?.isEmpty == false) || (vm.ad.setupInstruction?.isEmpty == false) || !vm.ad.missingPeers.isEmpty) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !vm.ad.setupSteps.isEmpty {
+                            setupStepsView(steps: vm.ad.setupSteps, ctaColor: ctaBg, inkPrimary: inkPrimary, compact: true)
+                        } else if let setupInstr = vm.ad.setupInstruction, !setupInstr.isEmpty {
+                            Text(setupInstr)
+                                .font(.system(size: 9.8, weight: .medium))
+                                .foregroundColor(inkPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        copyChipView(ctaColor: ctaBg, inkPrimary: inkPrimary)
+                        ForEach(Array(vm.ad.missingPeers.prefix(4).enumerated()), id: \.offset) { _, peer in
+                            if let peerTarget = resolveLockedIosAppStoreURL(adAppId: peer.appId, rawStoreUrl: peer.url.isEmpty ? peer.storeUrl : peer.url) {
+                                Button {
+                                    vm.recordClick()
+                                    if useStoreOverlay {
+                                        presentIosStoreOverlay(for: peerTarget) { fallbackUrl in openURL(fallbackUrl) }
+                                    } else {
+                                        openURL(peerTarget)
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(peer.title.isEmpty ? peer.appId : peer.title)
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundColor(inkPrimary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer()
+                                        Text(vm.ad.installCta)
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .foregroundColor(ctaBg)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(ctaBg.opacity(0.12))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(ctaBg.opacity(0.45), lineWidth: 0.7))
+                                    .cornerRadius(6)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 7)
                 }
 
                 if uiCfg.footerVisible && uiCfg.showDivider {
@@ -883,7 +1468,7 @@ public struct HouseAdBanner<FallbackContent: View>: View {
             }
             .background(surfaceBg)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(borderCol, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(borderCol, lineWidth: isErr ? 1.4 : 1))
             .alert(vm.ad.reportTitle, isPresented: $showReportAlert) {
                 Button(vm.ad.reportLabel, role: .destructive) { vm.reportCurrentAd() }
                 Button(vm.ad.cancelLabel, role: .cancel) {}
@@ -892,6 +1477,11 @@ public struct HouseAdBanner<FallbackContent: View>: View {
             }
             }
         }
+        #if canImport(StoreKit) && os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task { await vm.fetchAd() }
+        }
+        #endif
         .task {
             while !Task.isCancelled {
                 await vm.fetchAd()
@@ -901,7 +1491,9 @@ public struct HouseAdBanner<FallbackContent: View>: View {
                 } else {
                     try? await Task.sleep(nanoseconds: 2_300_000_000)
                     if Task.isCancelled { break }
-                    await vm.verifyImpression()
+                    if !vm.ad.isErrorBanner {
+                        await vm.verifyImpression()
+                    }
                     try? await Task.sleep(nanoseconds: 42_700_000_000)
                 }
             }
@@ -970,6 +1562,11 @@ public extension HouseAdBanner where FallbackContent == EmptyView {
         useStoreOverlay: Bool = true,
         targetAudience: String = "",
         developerId: String? = nil,
+        crossPromoMode: String? = nil,
+        kindergarten: Bool = true,
+        joinBetaPool: Bool = true,
+        continueTesting: Bool = false,
+        bannerSize: String = "320x50",
         fallbackAdmobUnitId: String? = nil,
         onFallbackStateChanged: ((Bool, String?) -> Void)? = nil
     ) {
@@ -981,9 +1578,191 @@ public extension HouseAdBanner where FallbackContent == EmptyView {
             useStoreOverlay: useStoreOverlay,
             targetAudience: targetAudience,
             developerId: developerId,
+            crossPromoMode: crossPromoMode,
+            kindergarten: kindergarten,
+            joinBetaPool: joinBetaPool,
+            continueTesting: continueTesting,
+            bannerSize: bannerSize,
             fallbackAdmobUnitId: fallbackAdmobUnitId,
             onFallbackStateChanged: onFallbackStateChanged,
             resolvedFallbackContent: nil
         )
+    }
+}
+
+private let adomaticDanglingWords: Set<String> = [
+    "ja", "tai", "sekä", "eli", "mutta", "kun",
+    "and", "or", "for", "with", "of", "in", "on", "to", "the", "a", "an"
+]
+
+private func adomaticPackBalancedWords(_ words: [String], maxChars: Int) -> [String] {
+    guard !words.isEmpty else { return [] }
+    var greedy: [String] = []
+    var cur = ""
+    for w in words {
+        let cand = cur.isEmpty ? w : "\(cur) \(w)"
+        if cur.isEmpty || cand.count <= maxChars {
+            cur = cand
+        } else {
+            greedy.append(cur)
+            cur = w
+        }
+    }
+    if !cur.isEmpty { greedy.append(cur) }
+    let k = greedy.count
+    if k <= 1 { return greedy }
+
+    let n = words.count
+    let totalLen = Double(words.joined(separator: " ").count)
+    let target = totalLen / Double(k)
+    let inf = 1e15
+    var dp = Array(repeating: Array(repeating: inf, count: n + 1), count: k + 1)
+    var parent = Array(repeating: Array(repeating: -1, count: n + 1), count: k + 1)
+    dp[0][0] = 0.0
+
+    for c in 1...k {
+        let maxEnd = n - (k - c)
+        if c > maxEnd { continue }
+        for end in c...maxEnd {
+            for start in (c - 1)..<end {
+                if dp[c - 1][start] >= inf { continue }
+                let seg = words[start..<end].joined(separator: " ")
+                if seg.count > maxChars && (end - start) > 1 { continue }
+                let diff = Double(seg.count) - target
+                let orphanPen = (end - start == 1 && n >= k + 2) ? (target * target * 0.35) : 0.0
+                let lw = words[end - 1].lowercased().filter { $0.isLetter }
+                let dangPen = (end < n && adomaticDanglingWords.contains(lw)) ? (target * target * 0.45) : 0.0
+                let cost = dp[c - 1][start] + diff * diff + orphanPen + dangPen
+                if cost < dp[c][end] {
+                    dp[c][end] = cost
+                    parent[c][end] = start
+                }
+            }
+        }
+    }
+    if dp[k][n] >= inf { return greedy }
+    var res: [String] = []
+    var idx = n
+    for c in stride(from: k, through: 1, by: -1) {
+        let st = parent[c][idx]
+        if st < 0 { return greedy }
+        res.insert(words[st..<idx].joined(separator: " "), at: 0)
+        idx = st
+    }
+    return res
+}
+
+private func adomaticSplitReadableChunks(_ rawText: String, maxChars: Int) -> [String] {
+    let text = rawText.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+    if text.isEmpty || maxChars < 8 || text.count <= maxChars { return [text] }
+
+    var sentences: [String] = []
+    if let re = try? NSRegularExpression(pattern: "[^.!?]+[.!?]+(?:\\s+|$)|[^.!?]+$") {
+        let ns = text as NSString
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let s = ns.substring(with: m.range).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !s.isEmpty { sentences.append(s) }
+        }
+    }
+    if sentences.isEmpty { sentences = [text] }
+
+    var units: [(String, String)] = []
+    for sent in sentences {
+        if sent.count <= maxChars {
+            units.append((sent, " "))
+            continue
+        }
+        var listJoiner = " "
+        for sep in [" · ", " • ", " | ", " / "] {
+            if sent.contains(sep) { listJoiner = sep; break }
+        }
+        let normalizedClauses = sent
+            .replacingOccurrences(of: "([,;:])\\s+", with: "$1\u{0000}", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+[·•|/]\\s+", with: "\u{0000}", options: .regularExpression)
+        let clauses = normalizedClauses.components(separatedBy: "\u{0000}").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        for (j, cl) in clauses.enumerated() {
+            if cl.count <= maxChars {
+                units.append((cl, j > 0 ? listJoiner : " "))
+            } else {
+                let words = cl.split(separator: " ").map(String.init)
+                let packed = adomaticPackBalancedWords(words, maxChars: maxChars)
+                for (idxP, p) in packed.enumerated() {
+                    units.append((p, (j > 0 && idxP == 0) ? listJoiner : " "))
+                }
+            }
+        }
+    }
+
+    var out: [String] = []
+    var acc = ""
+    for (u, joiner) in units {
+        let cand = acc.isEmpty ? u : "\(acc)\(joiner)\(u)"
+        if acc.isEmpty || cand.count <= maxChars {
+            acc = cand
+        } else {
+            out.append(acc)
+            acc = u
+        }
+    }
+    if !acc.isEmpty { out.append(acc) }
+    return out.isEmpty ? [text] : out
+}
+
+private struct AdomaticFadeText: View {
+    let text: String
+    let fontSize: CGFloat
+    let weight: Font.Weight
+    let color: Color
+    var startOffsetMs: UInt64 = 0
+
+    @State private var availWidth: CGFloat = 0
+    @State private var chunkIdx: Int = 0
+    @State private var opacity: Double = 1.0
+
+    private var maxChars: Int {
+        guard availWidth > 20 else { return 36 }
+        return max(10, Int(availWidth / (fontSize * 0.57)))
+    }
+
+    private var chunks: [String] {
+        adomaticSplitReadableChunks(text, maxChars: maxChars)
+    }
+
+    var body: some View {
+        let current = chunks.isEmpty ? text : chunks[chunkIdx % chunks.count]
+        Text(current)
+            .font(.system(size: fontSize, weight: weight))
+            .foregroundColor(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
+            .opacity(opacity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { availWidth = geo.size.width }
+                        .onChange(of: geo.size.width) { newW in availWidth = newW }
+                }
+            )
+            .task(id: "\(text)|\(maxChars)") {
+                chunkIdx = 0
+                opacity = 1.0
+                let list = chunks
+                guard list.count > 1 else { return }
+                if startOffsetMs > 0 {
+                    try? await Task.sleep(nanoseconds: startOffsetMs * 1_000_000)
+                }
+                while !Task.isCancelled {
+                    let cur = list[chunkIdx % list.count]
+                    let holdMs = min(UInt64(4000), max(UInt64(2300), UInt64(1350 + cur.count * 46)))
+                    try? await Task.sleep(nanoseconds: holdMs * 1_000_000)
+                    if Task.isCancelled { break }
+                    withAnimation(.easeInOut(duration: 0.22)) { opacity = 0.0 }
+                    try? await Task.sleep(nanoseconds: 230_000_000)
+                    if Task.isCancelled { break }
+                    chunkIdx = (chunkIdx + 1) % list.count
+                    withAnimation(.easeInOut(duration: 0.22)) { opacity = 1.0 }
+                }
+            }
     }
 }

@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 Color? _parseHexColor(String? raw) {
   if (raw == null) return null;
@@ -166,6 +167,20 @@ class HouseAdUiConfig {
   }
 }
 
+class HouseAdPeerItem {
+  final String appId;
+  final String title;
+  final String url;
+  final String storeUrl;
+
+  const HouseAdPeerItem({
+    required this.appId,
+    required this.title,
+    this.url = '',
+    this.storeUrl = '',
+  });
+}
+
 class HouseAdData {
   final String? campaignId;
   final String appId;
@@ -175,6 +190,7 @@ class HouseAdData {
   final String storeUrl;
   final String? customBannerUrl;
   final String bannerSize;
+  final String bannerType;
   final String bannerTheme;
   final String fallbackType;
   final String? admobUnitId;
@@ -183,6 +199,20 @@ class HouseAdData {
   final int recheckAfterSeconds;
   final bool isGenesisMember;
   final HouseAdUiConfig uiConfig;
+  final bool isKindergartenPeerPrompt;
+  final String? kgSetupStage;
+  final String? stepBadge;
+  final String? ctaLabel;
+  final String? setupInstruction;
+  final List<String> setupSteps;
+  final String? copyToClipboard;
+  final bool copyOnlyOnPress;
+  final String copyBadgeLabel;
+  final String copiedToastText;
+  final bool isErrorBanner;
+  final String? errorCode;
+  final String? rejectionReason;
+  final List<HouseAdPeerItem> missingPeers;
 
   const HouseAdData({
     this.campaignId,
@@ -193,6 +223,7 @@ class HouseAdData {
     required this.storeUrl,
     this.customBannerUrl,
     this.bannerSize = '320x50',
+    this.bannerType = 'STRIP',
     this.bannerTheme = 'modern_clean',
     this.fallbackType = 'NONE',
     this.admobUnitId,
@@ -201,6 +232,20 @@ class HouseAdData {
     this.recheckAfterSeconds = 60,
     this.isGenesisMember = false,
     this.uiConfig = const HouseAdUiConfig(),
+    this.isKindergartenPeerPrompt = false,
+    this.kgSetupStage,
+    this.stepBadge,
+    this.ctaLabel,
+    this.setupInstruction,
+    this.setupSteps = const [],
+    this.copyToClipboard,
+    this.copyOnlyOnPress = false,
+    this.copyBadgeLabel = 'Copy group',
+    this.copiedToastText = 'Copied to clipboard',
+    this.isErrorBanner = false,
+    this.errorCode,
+    this.rejectionReason,
+    this.missingPeers = const [],
   });
 }
 
@@ -211,10 +256,15 @@ class HouseAdBanner extends StatefulWidget {
   final String? bannerImageUrl;
   final String bannerImageFit;
   final double bannerHeight;
+  final String bannerSize;
   final String targetAudience;
   final String? lang;
   final String apiKey;
   final String? developerId;
+  final String? crossPromoMode;
+  final bool kindergarten;
+  final bool joinBetaPool;
+  final bool continueTesting;
   final String? fallbackAdmobUnitId;
   final Widget Function(BuildContext context, String? admobUnitId)? fallbackBuilder;
   final void Function(bool inFallback, String? admobUnitId)? onFallbackStateChanged;
@@ -228,10 +278,15 @@ class HouseAdBanner extends StatefulWidget {
     this.bannerImageUrl,
     this.bannerImageFit = 'cover',
     this.bannerHeight = 60.0,
+    this.bannerSize = '320x50',
     this.targetAudience = '',
     this.lang,
     this.apiKey = 'auto',
     this.developerId,
+    this.crossPromoMode,
+    this.kindergarten = true,
+    this.joinBetaPool = true,
+    this.continueTesting = false,
     this.fallbackAdmobUnitId,
     this.fallbackBuilder,
     this.onFallbackStateChanged,
@@ -243,7 +298,19 @@ class HouseAdBanner extends StatefulWidget {
     required String adAppId,
     required String rawStoreUrl,
     required bool isIos,
+    bool isErrorBanner = false,
   }) {
+    if (isErrorBanner) {
+      try {
+        final u = Uri.parse(rawStoreUrl.trim());
+        final h = u.host.toLowerCase();
+        if (u.scheme == 'https' &&
+            (h == 'ad-o-matic.com' || h == 'www.ad-o-matic.com')) {
+          return u;
+        }
+      } catch (_) {}
+      return Uri.parse('https://ad-o-matic.com/llms.txt');
+    }
     final pkg = adAppId.trim();
     if (pkg == 'aom_founder_treasury') {
       try {
@@ -274,6 +341,28 @@ class HouseAdBanner extends StatefulWidget {
 
     try {
       final u = Uri.parse(rawStoreUrl.trim());
+      if (u.scheme == 'https' &&
+          u.host.toLowerCase() == 'groups.google.com' &&
+          (u.path == '/g/ad-o-matic-beta-testers' ||
+              u.path == '/g/ad-o-matic-beta-testers/')) {
+        return Uri.https('groups.google.com', '/g/ad-o-matic-beta-testers');
+      }
+      if (u.scheme == 'https' &&
+          (u.host.toLowerCase() == 'ad-o-matic.com' ||
+              u.host.toLowerCase() == 'www.ad-o-matic.com') &&
+          (u.path == '/play-console-setup' || u.path == '/google-group-setup')) {
+        return u;
+      }
+      if (u.scheme == 'https' &&
+          u.host.toLowerCase() == 'play.google.com' &&
+          (u.path == '/console' || u.path.startsWith('/console/'))) {
+        return u;
+      }
+      if (u.scheme == 'https' &&
+          u.host.toLowerCase() == 'play.google.com' &&
+          u.path == '/apps/testing/$pkg') {
+        return Uri.https('play.google.com', '/apps/testing/$pkg');
+      }
       if (u.scheme == 'https' &&
           u.host.toLowerCase() == 'play.google.com' &&
           u.path == '/store/apps/details' &&
@@ -318,16 +407,58 @@ class _HouseAdBannerState extends State<HouseAdBanner>
   }
 
   String _adBadgeLabel = 'AD';
+  String _installCtaLabel = 'Install';
   String _reportTitle = 'Report Ad';
   String _reportPrompt =
       'Report this ad for inappropriate content or a broken link?';
   String _cancelLabel = 'Cancel';
   String _reportConfirmLabel = 'Report';
+  bool _copiedRecently = false;
+  Timer? _copiedResetTimer;
 
   bool get _isIos => !kIsWeb && Platform.isIOS;
 
-  String get _effectivePackage =>
-      widget.packageName.trim().isNotEmpty ? widget.packageName.trim() : 'auto';
+  String _detectHostPackageName() {
+    final pkgRe = RegExp(r'^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_-]+)+$');
+    if (!kIsWeb) {
+      try {
+        if (Platform.isAndroid) {
+          final cmdline = File('/proc/self/cmdline')
+              .readAsStringSync()
+              .split('\u0000')
+              .first
+              .trim();
+          if (pkgRe.hasMatch(cmdline)) return cmdline;
+        } else if (Platform.isIOS || Platform.isMacOS) {
+          final exeDir = File(Platform.resolvedExecutable).parent.path;
+          final plist = File('$exeDir/Info.plist');
+          if (plist.existsSync()) {
+            final xml = plist.readAsStringSync();
+            final m = RegExp(r'<key>CFBundleIdentifier</key>\s*<string>([^<]+)</string>')
+                .firstMatch(xml);
+            final bid = m?.group(1)?.trim() ?? '';
+            if (pkgRe.hasMatch(bid)) return bid;
+          }
+        }
+      } catch (_) {}
+    }
+    final rawHint = widget.appTitle.trim().isNotEmpty
+        ? widget.appTitle.trim()
+        : widget.bannerText.trim();
+    final slug = rawHint
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+    if (slug.isNotEmpty) {
+      final clipped = slug.length > 28 ? slug.substring(0, 28) : slug;
+      final prefixed = RegExp(r'^[a-z]').hasMatch(clipped) ? clipped : 'a$clipped';
+      return 'com.adomaticapp.$prefixed';
+    }
+    return 'auto';
+  }
+
+  late final String _effectivePackage = widget.packageName.trim().isNotEmpty
+      ? widget.packageName.trim()
+      : _detectHostPackageName();
 
   String get _effectiveTitle =>
       widget.appTitle.trim().isNotEmpty ? widget.appTitle.trim() : 'App';
@@ -358,6 +489,9 @@ class _HouseAdBannerState extends State<HouseAdBanner>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appResumed = state == AppLifecycleState.resumed;
+    if (_appResumed && (_currentAd?.isKindergartenPeerPrompt == true)) {
+      _loadNextAd();
+    }
   }
 
   String _resolveLangCode() {
@@ -376,9 +510,11 @@ class _HouseAdBannerState extends State<HouseAdBanner>
           'X-Target-Audience': widget.targetAudience.trim(),
         if ((widget.developerId ?? '').trim().isNotEmpty)
           'X-Developer-Id': widget.developerId!.trim(),
+        if ((widget.crossPromoMode ?? '').trim().isNotEmpty)
+          'X-Cross-Promo-Mode': widget.crossPromoMode!.trim(),
       };
 
-  Future<String?> _requestJson({
+  Future<({int statusCode, String body})?> _requestJsonWithStatus({
     required String pathAndQuery,
     required String method,
     String? jsonBody,
@@ -397,8 +533,9 @@ class _HouseAdBannerState extends State<HouseAdBanner>
         req.add(bytes);
       }
       final resp = await req.close().timeout(const Duration(seconds: 6));
-      if (resp.statusCode == 200) {
-        return await resp.transform(utf8.decoder).join();
+      if (resp.statusCode == 200 || (resp.statusCode >= 400 && resp.statusCode < 500)) {
+        final txt = await resp.transform(utf8.decoder).join();
+        return (statusCode: resp.statusCode, body: txt);
       }
     } catch (_) {
     } finally {
@@ -407,26 +544,69 @@ class _HouseAdBannerState extends State<HouseAdBanner>
     return null;
   }
 
+  Future<String?> _requestJson({
+    required String pathAndQuery,
+    required String method,
+    String? jsonBody,
+  }) async {
+    final res = await _requestJsonWithStatus(
+      pathAndQuery: pathAndQuery,
+      method: method,
+      jsonBody: jsonBody,
+    );
+    if (res != null && res.statusCode == 200) return res.body;
+    return null;
+  }
+
+  void _copyTextToClipboard(String text, String toastMessage) {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: clean));
+    _copiedResetTimer?.cancel();
+    if (mounted) {
+      setState(() => _copiedRecently = true);
+      _copiedResetTimer = Timer(const Duration(milliseconds: 3500), () {
+        if (mounted) setState(() => _copiedRecently = false);
+      });
+      try {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(toastMessage.isNotEmpty ? toastMessage : clean),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      } catch (_) {}
+    }
+  }
+
   Future<void> _loadNextAd() async {
     final platformParam = _isIos ? 'ios' : 'android';
     final dbgFlag = kDebugMode ? '1' : '0';
     final langCode = _resolveLangCode();
+    final reqSize = widget.bannerSize.trim().toUpperCase() == 'BOX'
+        ? '300x250'
+        : (widget.bannerSize.trim().isNotEmpty ? widget.bannerSize.trim() : '320x50');
     final qs = Uri(queryParameters: {
       'apiKey': widget.apiKey,
       'packageName': _effectivePackage,
       'appTitle': _effectiveTitle,
+      'bannerSize': reqSize,
       'buildBannerText': widget.bannerText.trim(),
       if ((widget.bannerImageUrl ?? '').trim().isNotEmpty)
         'buildBannerImage': widget.bannerImageUrl!.trim(),
       'platform': platformParam,
       'lang': langCode,
       'isDebugBuild': dbgFlag,
+      'kindergarten': (widget.kindergarten && widget.joinBetaPool) ? '1' : '0',
+      if (widget.continueTesting) 'continueTesting': '1',
       if (_lastCampaignId != null && _lastCampaignId!.isNotEmpty)
         'excludeCampaignId': _lastCampaignId!,
       if (widget.targetAudience.trim().isNotEmpty)
         'targetAudience': widget.targetAudience.trim(),
       if ((widget.developerId ?? '').trim().isNotEmpty)
         'developerId': widget.developerId!.trim(),
+      if ((widget.crossPromoMode ?? '').trim().isNotEmpty)
+        'crossPromoMode': widget.crossPromoMode!.trim(),
       if (widget.fallbackBuilder != null ||
           (widget.fallbackAdmobUnitId ?? '').trim().isNotEmpty)
         'hasFallback': '1',
@@ -434,14 +614,14 @@ class _HouseAdBannerState extends State<HouseAdBanner>
         'fallbackAdmobUnitId': widget.fallbackAdmobUnitId!.trim(),
     }).query;
 
-    final bodyStr = await _requestJson(
+    final resp = await _requestJsonWithStatus(
       pathAndQuery: '/api/v1/ad/request?$qs',
       method: 'GET',
     );
-    if (!mounted || bodyStr == null) return;
+    if (!mounted || resp == null || resp.body.trim().isEmpty) return;
 
     try {
-      final json = jsonDecode(bodyStr) as Map<String, dynamic>;
+      final json = jsonDecode(resp.body) as Map<String, dynamic>;
       final fallbackType = (json['fallbackType'] as String?) ?? 'NONE';
       final admobId = (json['admobUnitId'] as String?)?.trim();
       final rawRecheck = json['recheckAfterSeconds'];
@@ -457,6 +637,10 @@ class _HouseAdBannerState extends State<HouseAdBanner>
             (uiMap['adBadge'] as String?)?.trim().isNotEmpty == true
                 ? (uiMap['adBadge'] as String).trim()
                 : _adBadgeLabel;
+        _installCtaLabel =
+            (uiMap['installCta'] as String?)?.trim().isNotEmpty == true
+                ? (uiMap['installCta'] as String).trim()
+                : _installCtaLabel;
         _reportTitle =
             (uiMap['reportTitle'] as String?)?.trim().isNotEmpty == true
                 ? (uiMap['reportTitle'] as String).trim()
@@ -473,6 +657,75 @@ class _HouseAdBannerState extends State<HouseAdBanner>
             (uiMap['confirmReportBtn'] as String?)?.trim().isNotEmpty == true
                 ? (uiMap['confirmReportBtn'] as String).trim()
                 : _reportConfirmLabel;
+      }
+
+      final isErrPayload = resp.statusCode != 200 ||
+          json['isErrorBanner'] == true ||
+          json['eligible'] == false ||
+          json['placeholderPackageDetected'] == true;
+      if (isErrPayload) {
+        final uiCfg = HouseAdUiConfig.fromJson(
+          json['uiConfig'] is Map<String, dynamic>
+              ? json['uiConfig'] as Map<String, dynamic>
+              : null,
+        );
+        final rawSteps = (adObj?['setupSteps'] is List)
+            ? (adObj!['setupSteps'] as List)
+            : ((json['setupSteps'] is List) ? (json['setupSteps'] as List) : const []);
+        final parsedErrSteps = rawSteps
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        final showErr = kDebugMode || json['placeholderPackageDetected'] == true;
+        if (!showErr) {
+          setState(() {
+            _currentAd = HouseAdData(
+              appId: _effectivePackage,
+              title: '',
+              description: '',
+              iconUrl: '',
+              storeUrl: '',
+              fallbackType: 'CLEAN_UI_HIDE',
+              active: false,
+              isErrorBanner: true,
+              errorCode: json['errorCode']?.toString(),
+              rejectionReason: (json['rejectionReason'] ?? json['error'])?.toString(),
+            );
+          });
+          return;
+        }
+        setState(() {
+          _currentAd = HouseAdData(
+            appId: (adObj?['appId'] as String?) ?? _effectivePackage,
+            title: (adObj?['title'] as String?) ??
+                (json['errorTitle'] as String?) ??
+                'App Not Eligible',
+            description: (adObj?['description'] as String?) ??
+                (json['errorDescription'] as String?) ??
+                (json['rejectionReason'] as String?) ??
+                (json['error'] as String?) ??
+                '',
+            iconUrl: (adObj?['iconUrl'] as String?) ?? '',
+            storeUrl: (adObj?['storeUrl'] as String?) ?? 'https://ad-o-matic.com/llms.txt',
+            bannerSize: (adObj?['bannerSize'] as String?) ?? reqSize,
+            bannerType: (adObj?['bannerType'] as String?) ?? (reqSize == '300x250' ? 'BOX' : 'STRIP'),
+            uiConfig: uiCfg,
+            stepBadge: (adObj?['stepBadge'] as String?) ??
+                (uiMap?['errorBadge'] as String?) ??
+                'ERROR',
+            ctaLabel: (adObj?['ctaLabel'] as String?) ??
+                (uiMap?['fixErrorCta'] as String?) ??
+                'Fix setup',
+            setupInstruction: (adObj?['setupInstruction'] as String?) ??
+                (json['errorInstruction'] as String?) ??
+                (json['remediation'] as String?),
+            setupSteps: parsedErrSteps,
+            isErrorBanner: true,
+            errorCode: json['errorCode']?.toString(),
+            rejectionReason: (json['rejectionReason'] ?? json['error'])?.toString(),
+          );
+        });
+        return;
       }
 
       if (json['capReached'] == true ||
@@ -516,6 +769,55 @@ class _HouseAdBannerState extends State<HouseAdBanner>
         _verifiedCurrentAd = false;
         final cid = adObj['campaignId'] as String?;
         if (cid != null && cid.isNotEmpty) _lastCampaignId = cid;
+        final rawSetupInstr =
+            (adObj['setupInstruction'] as String?)?.trim().isNotEmpty == true
+                ? (adObj['setupInstruction'] as String).trim()
+                : ((json['setupInstruction'] as String?)?.trim().isNotEmpty == true
+                    ? (json['setupInstruction'] as String).trim()
+                    : null);
+        final rawStepsList = (adObj['setupSteps'] is List)
+            ? (adObj['setupSteps'] as List)
+            : ((json['setupSteps'] is List) ? (json['setupSteps'] as List) : const []);
+        final parsedSteps = rawStepsList
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        final clipText = ((adObj['copyToClipboard'] ??
+                    json['copyToClipboard'] ??
+                    adObj['clipboardText']) as String?)
+                ?.trim();
+        final clipLabel = ((adObj['copyBadgeLabel'] ??
+                    json['copyBadgeLabel'] ??
+                    uiMap?['copyGroupBtn']) as String?)
+                ?.trim();
+        final clipToast = ((adObj['copiedToastText'] ??
+                    json['copiedToastText']) as String?)
+                ?.trim();
+        final rawPeers = (adObj['missingPeers'] is List)
+            ? (adObj['missingPeers'] as List)
+            : ((json['missingPeers'] is List)
+                ? (json['missingPeers'] as List)
+                : const []);
+        final parsedPeers = <HouseAdPeerItem>[];
+        for (final entry in rawPeers) {
+          if (entry is Map) {
+            final pid = (entry['appId'] ?? '').toString().trim();
+            if (pid.isNotEmpty) {
+              parsedPeers.add(HouseAdPeerItem(
+                appId: pid,
+                title: (entry['title'] ?? pid).toString(),
+                url: (entry['url'] ?? '').toString(),
+                storeUrl: (entry['storeUrl'] ?? '').toString(),
+              ));
+            }
+          }
+        }
+        final isKgPrompt = adObj['isKindergartenPeerPrompt'] == true ||
+            json['kindergartenPeerPrompt'] == true ||
+            parsedPeers.isNotEmpty;
+        final resolvedSize = (adObj['bannerSize'] as String?) ?? reqSize;
+        final resolvedType = (adObj['bannerType'] as String?) ??
+            (resolvedSize == '300x250' ? 'BOX' : 'STRIP');
 
         setState(() {
           _currentAd = HouseAdData(
@@ -530,7 +832,8 @@ class _HouseAdBannerState extends State<HouseAdBanner>
                     ? 'https://apps.apple.com'
                     : 'https://play.google.com/store/apps/details?id=$_effectivePackage'),
             customBannerUrl: adObj['customBannerUrl'] as String?,
-            bannerSize: (adObj['bannerSize'] as String?) ?? '320x50',
+            bannerSize: resolvedSize,
+            bannerType: resolvedType,
             bannerTheme: (adObj['bannerTheme'] as String?) ?? 'modern_clean',
             fallbackType: fallbackType,
             admobUnitId: resolvedFallbackUnit,
@@ -539,6 +842,17 @@ class _HouseAdBannerState extends State<HouseAdBanner>
             recheckAfterSeconds: recheckSec,
             isGenesisMember: (adObj['isGenesisMember'] as bool?) ?? false,
             uiConfig: uiCfg,
+            isKindergartenPeerPrompt: isKgPrompt,
+            kgSetupStage: (adObj['kgSetupStage'] ?? json['kgSetupStage'])?.toString(),
+            stepBadge: (adObj['stepBadge'] ?? json['stepBadge'])?.toString(),
+            ctaLabel: (adObj['ctaLabel'] as String?)?.trim(),
+            setupInstruction: rawSetupInstr,
+            setupSteps: parsedSteps,
+            copyToClipboard: (clipText != null && clipText.isNotEmpty) ? clipText : null,
+            copyOnlyOnPress: adObj['copyOnlyOnPress'] == true || json['copyOnlyOnPress'] == true,
+            copyBadgeLabel: (clipLabel != null && clipLabel.isNotEmpty) ? clipLabel : 'Copy group',
+            copiedToastText: (clipToast != null && clipToast.isNotEmpty) ? clipToast : 'Copied to clipboard',
+            missingPeers: parsedPeers,
           );
         });
         final nowFallbackFromAd =
@@ -596,17 +910,55 @@ class _HouseAdBannerState extends State<HouseAdBanner>
     );
   }
 
-  Future<void> _handleTap(HouseAdData ad) async {
+  Future<void> _handlePeerTap(HouseAdData ad, HouseAdPeerItem peer) async {
+    if ((ad.copyToClipboard ?? '').trim().isNotEmpty) {
+      _copyTextToClipboard(ad.copyToClipboard!, ad.copiedToastText);
+    }
     final safeUri = HouseAdBanner.resolveLockedStoreUri(
-      adAppId: ad.appId,
-      rawStoreUrl: ad.storeUrl,
+      adAppId: peer.appId,
+      rawStoreUrl: peer.url.isNotEmpty ? peer.url : peer.storeUrl,
       isIos: _isIos,
     );
     if (safeUri == null) return;
 
     final cn = _activeImpressionNonce;
-    _activeImpressionNonce = null;
     if (cn != null) {
+      final body = jsonEncode({
+        'campaignId': ad.campaignId ?? peer.appId,
+        'targetPeerAppId': peer.appId,
+        'publisherApiKey': widget.apiKey,
+        'nonce': cn,
+        'packageName': _effectivePackage,
+      });
+      unawaited(
+        _requestJson(
+          pathAndQuery: '/api/v1/ad/click',
+          method: 'POST',
+          jsonBody: body,
+        ).then((_) {
+          if (mounted) _loadNextAd();
+        }),
+      );
+    }
+
+    if (widget.onOpenStore != null) {
+      await widget.onOpenStore!(safeUri);
+    }
+  }
+
+  bool _isCopyOnlyStage(HouseAdData ad) =>
+      ad.copyOnlyOnPress ||
+      ad.kgSetupStage == 'ADD_PLAY_CONSOLE_GROUP' ||
+      ad.kgSetupStage == 'BETA_ACCESS_UNREACHABLE';
+
+  void _handleCopyInBannerTap(HouseAdData ad) {
+    final clip = (ad.copyToClipboard ?? '').trim().isNotEmpty
+        ? ad.copyToClipboard!.trim()
+        : 'ad-o-matic-beta-testers@googlegroups.com';
+    _copyTextToClipboard(clip, ad.copiedToastText);
+    if (_isCopyOnlyStage(ad) && !ad.isErrorBanner && _activeImpressionNonce != null) {
+      final cn = _activeImpressionNonce!;
+      _activeImpressionNonce = null;
       final body = jsonEncode({
         'campaignId': ad.campaignId ?? ad.appId,
         'targetPeerAppId': ad.appId,
@@ -619,7 +971,53 @@ class _HouseAdBannerState extends State<HouseAdBanner>
           pathAndQuery: '/api/v1/ad/click',
           method: 'POST',
           jsonBody: body,
-        ),
+        ).then((_) {
+          Timer(const Duration(milliseconds: 3200), () {
+            if (mounted) _loadNextAd();
+          });
+        }),
+      );
+    }
+  }
+
+  Future<void> _handleTap(HouseAdData ad) async {
+    if (_isCopyOnlyStage(ad)) {
+      _handleCopyInBannerTap(ad);
+      return;
+    }
+    if ((ad.copyToClipboard ?? '').trim().isNotEmpty) {
+      _copyTextToClipboard(ad.copyToClipboard!, ad.copiedToastText);
+    }
+    if (ad.isKindergartenPeerPrompt && ad.missingPeers.isNotEmpty) {
+      await _handlePeerTap(ad, ad.missingPeers.first);
+      return;
+    }
+    final safeUri = HouseAdBanner.resolveLockedStoreUri(
+      adAppId: ad.appId,
+      rawStoreUrl: ad.storeUrl,
+      isIos: _isIos,
+      isErrorBanner: ad.isErrorBanner,
+    );
+    if (safeUri == null) return;
+
+    final cn = _activeImpressionNonce;
+    if (!ad.isErrorBanner && cn != null) {
+      _activeImpressionNonce = null;
+      final body = jsonEncode({
+        'campaignId': ad.campaignId ?? ad.appId,
+        'targetPeerAppId': ad.appId,
+        'publisherApiKey': widget.apiKey,
+        'nonce': cn,
+        'packageName': _effectivePackage,
+      });
+      unawaited(
+        _requestJson(
+          pathAndQuery: '/api/v1/ad/click',
+          method: 'POST',
+          jsonBody: body,
+        ).then((_) {
+          if (mounted) _loadNextAd();
+        }),
       );
     }
 
@@ -675,6 +1073,7 @@ class _HouseAdBannerState extends State<HouseAdBanner>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _visibilityTick?.cancel();
+    _copiedResetTimer?.cancel();
     super.dispose();
   }
 
@@ -703,9 +1102,33 @@ class _HouseAdBannerState extends State<HouseAdBanner>
     final palette = _resolveThemePalette(ad.bannerTheme, systemDark, uiCfg);
     final isDark = systemDark || ad.bannerTheme == 'modern_dark';
     final bannerBg = palette.surfaceBg;
-    final borderCol = palette.borderCol;
+    final borderCol = ad.isErrorBanner
+        ? const Color(0xFFDC2626).withAlpha(145)
+        : palette.borderCol;
     final inkPrimary = palette.inkPrimary;
     final inkSecondary = palette.inkSecondary;
+    final accentCol = ad.isErrorBanner
+        ? const Color(0xFFDC2626)
+        : const Color(0xFF2563EB);
+    final isCopyStage = _isCopyOnlyStage(ad);
+    final copiedShortLabel = '✓ ${ad.copiedToastText.split(':').first.split(' ').first}';
+    final effectiveCta = (isCopyStage && _copiedRecently)
+        ? copiedShortLabel
+        : ((ad.ctaLabel ?? '').isNotEmpty ? ad.ctaLabel! : _installCtaLabel);
+    final ctaColor = (isCopyStage && _copiedRecently)
+        ? const Color(0xFF059669)
+        : accentCol;
+    final isBoxSlot = widget.bannerSize.trim().toUpperCase() == 'BOX' ||
+        widget.bannerSize.trim() == '300x250' ||
+        ad.bannerType.toUpperCase() == 'BOX' ||
+        ad.bannerSize == '300x250';
+    final stepItems = ad.setupSteps.isNotEmpty
+        ? ad.setupSteps
+        : ((ad.setupInstruction ?? '')
+            .split('\n')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList());
 
     final customBanner = (ad.customBannerUrl ?? '').trim();
     final hasCustomImage = customBanner.startsWith('https://');
@@ -713,26 +1136,34 @@ class _HouseAdBannerState extends State<HouseAdBanner>
 
     return Material(
       color: bannerBg,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
         width: double.infinity,
+        constraints: isBoxSlot ? const BoxConstraints(minHeight: 250) : null,
         decoration: BoxDecoration(
           border: Border.all(color: borderCol, width: 1),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisAlignment: isBoxSlot
+              ? MainAxisAlignment.spaceBetween
+              : MainAxisAlignment.start,
           children: [
             Stack(
               children: [
                 InkWell(
                   onTap: () => _handleTap(ad),
-                  child: hasCustomImage
-                      ? SizedBox(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (hasCustomImage)
+                        SizedBox(
                           width: double.infinity,
-                          height: clampedHeight,
+                          height: isBoxSlot ? 140 : clampedHeight,
                           child: Image.network(
                             customBanner,
                             fit: widget.bannerImageFit.toLowerCase() == 'contain'
@@ -740,110 +1171,257 @@ class _HouseAdBannerState extends State<HouseAdBanner>
                                 : BoxFit.cover,
                             errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                           ),
-                        )
-                      : Container(
-                          constraints: const BoxConstraints(minHeight: 54),
-                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF1D2024)
-                                      : const Color(0xFFF1F5F9),
-                                  border: Border.all(color: borderCol),
-                                  borderRadius: BorderRadius.circular(8),
+                        ),
+                      if (!hasCustomImage ||
+                          ad.isKindergartenPeerPrompt ||
+                          ad.isErrorBanner)
+                        if (isBoxSlot)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (ad.isErrorBanner || (ad.stepBadge ?? '').isNotEmpty)
+                                        ? accentCol.withAlpha(28)
+                                        : inkSecondary.withAlpha(20),
+                                    border: Border.all(
+                                      color: (ad.isErrorBanner || (ad.stepBadge ?? '').isNotEmpty)
+                                          ? accentCol.withAlpha(115)
+                                          : inkSecondary.withAlpha(90),
+                                      width: 0.7,
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    (ad.stepBadge ?? '').isNotEmpty
+                                        ? ad.stepBadge!
+                                        : _adBadgeLabel,
+                                    style: TextStyle(
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.45,
+                                      color: (ad.isErrorBanner || (ad.stepBadge ?? '').isNotEmpty)
+                                          ? accentCol
+                                          : inkSecondary.withAlpha(215),
+                                    ),
+                                  ),
                                 ),
-                                clipBehavior: Clip.antiAlias,
-                                child: ad.iconUrl.startsWith('https://')
-                                    ? Image.network(
-                                        ad.iconUrl,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => Icon(
+                                const SizedBox(height: 8),
+                                Container(
+                                  width: 52,
+                                  height: 52,
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF1D2024)
+                                        : const Color(0xFFF1F5F9),
+                                    border: Border.all(color: borderCol),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: ad.iconUrl.startsWith('https://')
+                                      ? Image.network(
+                                          ad.iconUrl,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => Icon(
+                                            Icons.apps_sharp,
+                                            size: 22,
+                                            color: inkSecondary.withAlpha(178),
+                                          ),
+                                        )
+                                      : Icon(
+                                          Icons.apps_sharp,
+                                          size: 22,
+                                          color: inkSecondary.withAlpha(178),
+                                        ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  ad.title,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13.0,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.25,
+                                    color: inkPrimary,
+                                  ),
+                                ),
+                                if (ad.description.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    ad.description,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 10.6,
+                                      height: 1.32,
+                                      color: inkSecondary,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 10),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 7,
+                                  ),
+                                    decoration: BoxDecoration(
+                                    color: ctaColor,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    effectiveCta,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 11.0,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          Container(
+                            constraints: const BoxConstraints(minHeight: 54),
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF1D2024)
+                                        : const Color(0xFFF1F5F9),
+                                    border: Border.all(color: borderCol),
+                                    borderRadius: BorderRadius.circular(9),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: ad.iconUrl.startsWith('https://')
+                                      ? Image.network(
+                                          ad.iconUrl,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => Icon(
+                                            Icons.apps_sharp,
+                                            size: 18,
+                                            color: inkSecondary.withAlpha(178),
+                                          ),
+                                        )
+                                      : Icon(
                                           Icons.apps_sharp,
                                           size: 18,
                                           color: inkSecondary.withAlpha(178),
                                         ),
-                                      )
-                                    : Icon(
-                                        Icons.apps_sharp,
-                                        size: 18,
-                                        color: inkSecondary.withAlpha(178),
-                                      ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 16),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 4,
-                                              vertical: 0.5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: inkSecondary.withAlpha(20),
-                                              border: Border.all(
-                                                color: inkSecondary.withAlpha(90),
-                                                width: 0.7,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 16),
+                                        child: Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              margin: const EdgeInsets.only(top: 1.5),
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 4,
+                                                vertical: 0.5,
                                               ),
-                                              borderRadius: BorderRadius.circular(3),
-                                            ),
-                                            child: Text(
-                                              _adBadgeLabel,
-                                              style: TextStyle(
-                                                fontSize: 7.5,
-                                                fontWeight: FontWeight.w600,
-                                                letterSpacing: 0.4,
-                                                height: 1.1,
-                                                color: inkSecondary.withAlpha(215),
+                                              decoration: BoxDecoration(
+                                                color: (ad.isErrorBanner || (ad.stepBadge ?? '').isNotEmpty)
+                                                    ? accentCol.withAlpha(28)
+                                                    : inkSecondary.withAlpha(20),
+                                                border: Border.all(
+                                                  color: (ad.isErrorBanner || (ad.stepBadge ?? '').isNotEmpty)
+                                                      ? accentCol.withAlpha(115)
+                                                      : inkSecondary.withAlpha(90),
+                                                  width: 0.7,
+                                                ),
+                                                borderRadius: BorderRadius.circular(3),
                                               ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 5),
-                                          Expanded(
-                                            child: Text(
-                                              ad.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12.0,
-                                                fontWeight: FontWeight.w600,
-                                                height: 1.15,
-                                                color: inkPrimary,
+                                              child: Text(
+                                                (ad.stepBadge ?? '').isNotEmpty
+                                                    ? ad.stepBadge!
+                                                    : _adBadgeLabel,
+                                                style: TextStyle(
+                                                  fontSize: 7.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  letterSpacing: 0.4,
+                                                  height: 1.1,
+                                                  color: (ad.isErrorBanner || (ad.stepBadge ?? '').isNotEmpty)
+                                                      ? accentCol
+                                                      : inkSecondary.withAlpha(215),
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (ad.description.isNotEmpty) ...[
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        ad.description,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 10.6,
-                                          height: 1.2,
-                                          color: inkSecondary,
+                                            const SizedBox(width: 5),
+                                            Expanded(
+                                              child: _AdomaticFadeText(
+                                                text: ad.title,
+                                                style: TextStyle(
+                                                  fontSize: 12.0,
+                                                  fontWeight: FontWeight.w600,
+                                                  height: 1.2,
+                                                  color: inkPrimary,
+                                                ),
+                                                minFontSize: 10.0,
+                                                startOffsetMs: 0,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
+                                      if (ad.description.isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        _AdomaticFadeText(
+                                          text: ad.description,
+                                          style: TextStyle(
+                                            fontSize: 10.6,
+                                            height: 1.25,
+                                            color: inkSecondary,
+                                          ),
+                                          minFontSize: 9.2,
+                                          startOffsetMs: 500,
+                                        ),
+                                      ],
                                     ],
-                                  ],
+                                  ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                    decoration: BoxDecoration(
+                                    color: ctaColor,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    effectiveCta,
+                                    style: const TextStyle(
+                                      fontSize: 10.0,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
+                    ],
+                  ),
                 ),
                 Positioned(
                   top: 2,
@@ -863,6 +1441,179 @@ class _HouseAdBannerState extends State<HouseAdBanner>
                 ),
               ],
             ),
+            if (stepItems.isNotEmpty ||
+                (ad.copyToClipboard ?? '').trim().isNotEmpty ||
+                ad.missingPeers.isNotEmpty)
+              Container(
+                color: accentCol.withAlpha(ad.isErrorBanner ? 20 : 14),
+                padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (int idx = 0; idx < stepItems.length; idx++) ...[
+                      if (idx > 0) const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 15,
+                            height: 15,
+                            margin: const EdgeInsets.only(top: 1),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: accentCol.withAlpha(35),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: accentCol.withAlpha(120),
+                                width: 0.7,
+                              ),
+                            ),
+                            child: Text(
+                              '${idx + 1}',
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w700,
+                                color: accentCol,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              stepItems[idx].replaceFirst(RegExp(r'^\d+\.\s*'), ''),
+                              style: TextStyle(
+                                fontSize: 10.0,
+                                fontWeight: FontWeight.w500,
+                                height: 1.3,
+                                color: inkPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if ((ad.copyToClipboard ?? '').trim().isNotEmpty) ...[
+                      if (stepItems.isNotEmpty) const SizedBox(height: 6),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => _handleCopyInBannerTap(ad),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (_copiedRecently
+                                    ? const Color(0xFF059669)
+                                    : accentCol)
+                                .withAlpha(26),
+                            border: Border.all(
+                              color: (_copiedRecently
+                                      ? const Color(0xFF059669)
+                                      : accentCol)
+                                  .withAlpha(120),
+                              width: 0.8,
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  ad.copyToClipboard!.trim(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: inkPrimary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _copiedRecently
+                                      ? const Color(0xFF059669)
+                                      : accentCol,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  _copiedRecently ? copiedShortLabel : ad.copyBadgeLabel,
+                                  style: const TextStyle(
+                                    fontSize: 9.0,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (ad.missingPeers.isNotEmpty) ...[
+                      if (stepItems.isNotEmpty || (ad.copyToClipboard ?? '').trim().isNotEmpty)
+                        const SizedBox(height: 5),
+                      ...ad.missingPeers.take(4).map((peer) {
+                        final label =
+                            peer.title.isNotEmpty ? peer.title : peer.appId;
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () => _handlePeerTap(ad, peer),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accentCol.withAlpha(24),
+                                border: Border.all(
+                                  color: accentCol.withAlpha(110),
+                                  width: 0.8,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 10.0,
+                                        fontWeight: FontWeight.w600,
+                                        height: 1.25,
+                                        color: inkPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    _installCtaLabel,
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: accentCol,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
             if (uiCfg.footerVisible && uiCfg.showDivider)
               Container(
                 height: uiCfg.dividerHeight,
@@ -1152,4 +1903,246 @@ class _GenesisCrownPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+const Set<String> _aomDanglingWords = {
+  'ja', 'tai', 'sekä', 'eli', 'mutta', 'kun',
+  'and', 'or', 'for', 'with', 'of', 'in', 'on', 'to', 'the', 'a', 'an',
+};
+
+double _measureFlutterTextWidth(String s, TextStyle style, TextScaler textScaler) {
+  final tp = TextPainter(
+    text: TextSpan(text: s, style: style),
+    maxLines: 1,
+    textDirection: TextDirection.ltr,
+    textScaler: textScaler,
+  )..layout();
+  return tp.width;
+}
+
+List<String> _packFlutterBalancedWords(
+  List<String> words,
+  double Function(String) measureFn,
+  double maxW,
+) {
+  if (words.isEmpty) return const [];
+  final greedy = <String>[];
+  var cur = '';
+  for (final w in words) {
+    final cand = cur.isEmpty ? w : '$cur $w';
+    if (cur.isEmpty || measureFn(cand) <= maxW) {
+      cur = cand;
+    } else {
+      greedy.add(cur);
+      cur = w;
+    }
+  }
+  if (cur.isNotEmpty) greedy.add(cur);
+  final k = greedy.length;
+  if (k <= 1) return greedy;
+
+  final n = words.length;
+  final target = measureFn(words.join(' ')) / k;
+  const inf = 1e15;
+  final dp = List.generate(k + 1, (_) => List<double>.filled(n + 1, inf));
+  final parent = List.generate(k + 1, (_) => List<int>.filled(n + 1, -1));
+  dp[0][0] = 0.0;
+
+  for (var c = 1; c <= k; c++) {
+    for (var end = c; end <= n - (k - c); end++) {
+      for (var start = c - 1; start < end; start++) {
+        if (dp[c - 1][start] >= inf) continue;
+        final seg = words.sublist(start, end).join(' ');
+        final segW = measureFn(seg);
+        if (segW > maxW && (end - start) > 1) continue;
+        final diff = segW - target;
+        final orphanPen = (end - start == 1 && n >= k + 2) ? target * target * 0.35 : 0.0;
+        final lw = words[end - 1].toLowerCase().replaceAll(RegExp(r'[^a-zäöå]'), '');
+        final dangPen = (end < n && _aomDanglingWords.contains(lw)) ? target * target * 0.45 : 0.0;
+        final cost = dp[c - 1][start] + diff * diff + orphanPen + dangPen;
+        if (cost < dp[c][end]) {
+          dp[c][end] = cost;
+          parent[c][end] = start;
+        }
+      }
+    }
+  }
+  if (dp[k][n] >= inf) return greedy;
+  final out = <String>[];
+  var idx = n;
+  for (var c = k; c >= 1; c--) {
+    final st = parent[c][idx];
+    if (st < 0) return greedy;
+    out.insert(0, words.sublist(st, idx).join(' '));
+    idx = st;
+  }
+  return out;
+}
+
+List<String> _splitAdomaticReadableChunks(
+  String rawText,
+  double Function(String) measureFn,
+  double maxW,
+) {
+  final text = rawText.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (text.isEmpty || maxW <= 24 || measureFn(text) <= maxW) return [text];
+
+  final sentences = RegExp(r'[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$')
+      .allMatches(text)
+      .map((m) => m.group(0)!.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final units = <(String, String)>[];
+  final clauseSplit = RegExp(r'(?<=[,;:])\s+|\s+[·•|/]\s+');
+  final sepRe = RegExp(r'\s+([·•|/])\s+');
+
+  for (final sent in sentences) {
+    if (measureFn(sent) <= maxW) {
+      units.add((sent, ' '));
+      continue;
+    }
+    final sepM = sepRe.firstMatch(sent);
+    final listJoiner = sepM != null ? ' ${sepM.group(1)} ' : ' ';
+    final clauses = sent.split(clauseSplit).map((c) => c.trim()).where((c) => c.isNotEmpty).toList();
+    for (var j = 0; j < clauses.length; j++) {
+      final cl = clauses[j];
+      if (measureFn(cl) <= maxW) {
+        units.add((cl, j > 0 ? listJoiner : ' '));
+      } else {
+        final packed = _packFlutterBalancedWords(
+          cl.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(),
+          measureFn,
+          maxW,
+        );
+        for (var idxP = 0; idxP < packed.length; idxP++) {
+          units.add((packed[idxP], (j > 0 && idxP == 0) ? listJoiner : ' '));
+        }
+      }
+    }
+  }
+
+  final out = <String>[];
+  var acc = '';
+  for (final item in units) {
+    final cand = acc.isEmpty ? item.$1 : '$acc${item.$2}${item.$1}';
+    if (acc.isEmpty || measureFn(cand) <= maxW) {
+      acc = cand;
+    } else {
+      out.add(acc);
+      acc = item.$1;
+    }
+  }
+  if (acc.isNotEmpty) out.add(acc);
+  return out.isEmpty ? [text] : out;
+}
+
+class _AdomaticFadeText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  final double minFontSize;
+  final int startOffsetMs;
+
+  const _AdomaticFadeText({
+    required this.text,
+    required this.style,
+    this.minFontSize = 9.5,
+    this.startOffsetMs = 0,
+  });
+
+  @override
+  State<_AdomaticFadeText> createState() => _AdomaticFadeTextState();
+}
+
+class _AdomaticFadeTextState extends State<_AdomaticFadeText> {
+  List<String> _chunks = const [];
+  int _idx = 0;
+  double _opacity = 1.0;
+  double _lastWidth = -1;
+  Timer? _holdTimer;
+  Timer? _fadeTimer;
+
+  @override
+  void dispose() {
+    _holdTimer?.cancel();
+    _fadeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AdomaticFadeText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text || oldWidget.style.fontSize != widget.style.fontSize) {
+      _lastWidth = -1;
+    }
+  }
+
+  void _scheduleNext([int? delayOverride]) {
+    _holdTimer?.cancel();
+    _fadeTimer?.cancel();
+    if (!mounted || _chunks.length <= 1) return;
+    final cur = _chunks[_idx % _chunks.length];
+    final holdMs = delayOverride ?? (1350 + cur.length * 46).clamp(2300, 4000);
+    _holdTimer = Timer(Duration(milliseconds: holdMs), () {
+      if (!mounted) return;
+      setState(() => _opacity = 0.0);
+      _fadeTimer = Timer(const Duration(milliseconds: 230), () {
+        if (!mounted) return;
+        setState(() {
+          _idx = (_idx + 1) % _chunks.length;
+          _opacity = 1.0;
+        });
+        _scheduleNext();
+      });
+    });
+  }
+
+  void _ensureChunks(double availW, TextScaler scaler) {
+    final safeW = (availW - 2.0).clamp(24.0, double.infinity);
+    if ((safeW - _lastWidth).abs() < 4.0 && _chunks.isNotEmpty) return;
+    _lastWidth = safeW;
+    final next = _splitAdomaticReadableChunks(
+      widget.text,
+      (s) => _measureFlutterTextWidth(s, widget.style, scaler),
+      safeW,
+    );
+    _chunks = next;
+    _idx = 0;
+    _opacity = 1.0;
+    _holdTimer?.cancel();
+    _fadeTimer?.cancel();
+    if (_chunks.length > 1) {
+      final firstHold = (1350 + _chunks[0].length * 46).clamp(2300, 4000) + widget.startOffsetMs;
+      _scheduleNext(firstHold);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final availW = constraints.maxWidth.isFinite ? constraints.maxWidth : 240.0;
+        _ensureChunks(availW, scaler);
+        final shown = _chunks.isEmpty ? widget.text : _chunks[_idx % _chunks.length];
+        var effStyle = widget.style;
+        var fs = effStyle.fontSize ?? 11.0;
+        final safeW = (availW - 2.0).clamp(24.0, double.infinity);
+        while (fs > widget.minFontSize && _measureFlutterTextWidth(shown, effStyle, scaler) > safeW) {
+          fs = (fs - 0.5).clamp(widget.minFontSize, fs);
+          effStyle = effStyle.copyWith(fontSize: fs);
+        }
+        return AnimatedOpacity(
+          opacity: _opacity,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeInOut,
+          child: Text(
+            shown,
+            maxLines: 1,
+            softWrap: false,
+            style: effStyle,
+          ),
+        );
+      },
+    );
+  }
 }

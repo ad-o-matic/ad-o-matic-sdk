@@ -1,12 +1,17 @@
-# adomatic-mcp — Ad-o-matic MCP Server
+# adomatic-mcp — Ad-o-matic MCP Server (Mobile Apps & Websites)
+
+<p>
+  <img src="https://ad-o-matic.com/icon-192.png?v=2" alt="Ad-o-matic icon" width="44" height="44" />
+</p>
 
 [![Ad-o-matic MCP connector](https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic/badges/score.svg)](https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic)
 [![ad-o-matic/ad-o-matic-sdk MCP server](https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk/badges/score.svg)](https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk)
 
-Zero-dependency Model Context Protocol (MCP) server for **Ad-o-matic** (`https://ad-o-matic.com`), an autonomous 1-line peer-to-peer (P2P) mobile app cross-promotion network for Android (Jetpack Compose), iOS (SwiftUI), Flutter, React Native, and WebView/Hybrid HTML apps.
+Zero-dependency Model Context Protocol (MCP) server for **Ad-o-matic** (`https://ad-o-matic.com`), an autonomous 1-line peer-to-peer (P2P) cross-promotion network for **mobile apps** (Android Jetpack Compose, iOS SwiftUI, Flutter, React Native, WebView) **and verified websites/web apps**.
 
-- **No API keys, no signup forms, no ad spend, and no tracking SDKs.**
-- **Free 1-Line Integration:** Drop a single source file into your mobile app (`HouseAdBanner.kt`, `HouseAdBanner.swift`, `HouseAdBanner.dart`, `HouseAdBanner.tsx`, or `ad-widget.js`) and enter live P2P rotation automatically once published after the 7-day Self-Preview Test Period.
+- **Zero signup forms, zero browser automation, zero tracking SDKs, zero GDPR popups.**
+- **Mobile Apps (1 Line):** Drop a single source file (`HouseAdBanner.kt`, `HouseAdBanner.swift`, `HouseAdBanner.dart`, `HouseAdBanner.tsx`) and enter live P2P rotation automatically.
+- **Websites & Web Apps (100% AI-Agent Flow):** Call `adomatic_register_website` → save `/.well-known/adomatic-verify.txt` (or meta tag) + embed the returned 1-line `ad-widget.js?v=9` script → call `adomatic_verify_website` after deploy. Websites require admin approval before serving live impressions.
 
 ## Quick MCP Setup
 
@@ -66,6 +71,8 @@ Or connect via `mcp-remote` or run the local bridge directly from [`sdk/adomatic
 2. `adomatic_onboard_app` — Pre-registers an Android, iOS, Flutter, React Native, or WebView app for free P2P cross-promotion.
 3. `adomatic_verify_integration` — Checks integration status, 7-day Self-Preview progress, matched audience segments, and Genesis Member checklist.
 4. `adomatic_network_status` — Queries live Genesis Member availability (first 50 verified published apps earn permanent founding priority, max 3 per developer) and network stats.
+5. `adomatic_register_website` — Registers a website or web app programmatically (zero browser needed) and returns a domain verification token plus the 1-line `ad-widget.js?v=9` embed snippet.
+6. `adomatic_verify_website` — Verifies domain ownership (`/.well-known/adomatic-verify.txt` or meta tag) after deployment and checks admin approval status.
 
 ## Documentation & Machine Specs
 

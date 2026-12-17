@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <title>Ad-o-matic | Free Cross-Promotion for Mobile Apps &amp; Websites</title>
+  <rect width="1200" height="630" fill="#FFFFFF"/>
+  <rect x="0" y="0" width="1200" height="8" fill="#1A56F0"/>
+  <rect x="64" y="56" width="1072" height="518" rx="20" fill="#F6F8FB" stroke="#E5E9F0" stroke-width="2"/>
+
+  <!-- Official new slanted two-bar Ad-o-matic mark + brand name -->
+  <g transform="translate(112, 108)">
+    <rect width="48" height="48" rx="11" fill="#111827"/>
+    <path d="M8.5 13H32L39.5 22.5H8.5V13Z" fill="#FFFFFF"/>
+    <path d="M39.5 35H16L8.5 25.5H39.5V35Z" fill="#FFFFFF"/>
+    <text x="66" y="34" fill="#111827" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.02em">ad-o-matic</text>
+  </g>
+
+  <rect x="780" y="114" width="308" height="36" rx="18" fill="#EEF3FE" stroke="#C7D7FE" stroke-width="1.5"/>
+  <text x="934" y="138" text-anchor="middle" fill="#1A56F0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">FREE APPS &amp; WEBSITES · MCP</text>
+
+  <!-- Headline -->
+  <text x="112" y="244" fill="#111827" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="50" font-weight="700" letter-spacing="-0.03em">Free banner cross-promotion</text>
+  <text x="112" y="306" fill="#1A56F0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="50" font-weight="700" letter-spacing="-0.03em">for indie apps and websites.</text>
+
+  <text x="112" y="364" fill="#4B5563" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="22.5" font-weight="400">Trade banner space across verified mobile apps and websites via 1 line of code or MCP.</text>
+  <text x="112" y="398" fill="#4B5563" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="22.5" font-weight="400">Zero tracking SDKs, zero GDPR popups, 100% AI-agent ready without signup forms.</text>
+
+  <!-- Pill chips -->
+  <g transform="translate(112, 442)">
+    <rect x="0" y="0" width="166" height="44" rx="22" fill="#FFFFFF" stroke="#E5E9F0" stroke-width="1.5"/>
+    <text x="83" y="28" text-anchor="middle" fill="#111827" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">Free Forever</text>
+
+    <rect x="182" y="0" width="218" height="44" rx="22" fill="#FFFFFF" stroke="#E5E9F0" stroke-width="1.5"/>
+    <text x="291" y="28" text-anchor="middle" fill="#111827" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">1-Line SDK &amp; MCP</text>
+
+    <rect x="416" y="0" width="184" height="44" rx="22" fill="#FFFFFF" stroke="#E5E9F0" stroke-width="1.5"/>
+    <text x="508" y="28" text-anchor="middle" fill="#111827" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">Zero Tracking</text>
+
+    <rect x="616" y="0" width="214" height="44" rx="22" fill="#FFFFFF" stroke="#E5E9F0" stroke-width="1.5"/>
+    <text x="723" y="28" text-anchor="middle" fill="#111827" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">Apps &amp; Websites</text>
+  </g>
+
+  <!-- Footer -->
+  <line x1="112" y1="518" x2="1088" y2="518" stroke="#E5E9F0" stroke-width="1.5"/>
+  <text x="112" y="548" fill="#6B7280" font-family="Consolas, Menlo, monospace" font-size="16" font-weight="600">https://ad-o-matic.com · Android · iOS · Flutter · React Native · Websites · MCP</text>
+</svg>
