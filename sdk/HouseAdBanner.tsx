@@ -4,6 +4,7 @@ import {
   Alert,
   Animated,
   AppState,
+  Dimensions,
   Image,
   Linking,
   NativeModules,
@@ -43,21 +44,19 @@ export interface HouseAdBannerProps {
   targetAudience?: string;
   lang?: string;
   developerId?: string;
-  crossPromoMode?: 'network_and_portfolio' | 'portfolio_first' | 'portfolio_only';
+  appVersionCode?: number;
+  /** @deprecated Ignored. */
   kindergarten?: boolean;
+  /** @deprecated Ignored. */
   joinBetaPool?: boolean;
+  /** @deprecated Ignored. */
   continueTesting?: boolean;
+  crossPromoMode?: 'network_and_portfolio' | 'portfolio_first' | 'portfolio_only';
   fallbackAdmobUnitId?: string;
   renderFallback?: (admobUnitId?: string | null) => React.ReactNode;
   onFallbackStateChanged?: (inFallback: boolean, admobUnitId?: string | null, reason?: string) => void;
 }
 
-interface KindergartenPeerItem {
-  appId: string;
-  title?: string;
-  url?: string;
-  storeUrl?: string;
-}
 
 interface AdModel {
   campaignId?: string;
@@ -78,8 +77,6 @@ interface AdModel {
   admobUnitId?: string | null;
   capReached?: boolean;
   recheckAfterSeconds?: number;
-  isKindergartenPeerPrompt?: boolean;
-  kgSetupStage?: string | null;
   stepBadge?: string | null;
   ctaLabel?: string | null;
   setupInstruction?: string | null;
@@ -91,7 +88,6 @@ interface AdModel {
   isErrorBanner?: boolean;
   errorCode?: string | null;
   rejectionReason?: string | null;
-  missingPeers?: KindergartenPeerItem[];
 }
 
 interface UiStringsModel {
@@ -274,16 +270,6 @@ function resolveLockedStoreUrl(
     if (/^https:\/\/apps\.apple\.com\/([a-z]{2}\/)?app\//i.test(trimmed)) return trimmed;
     return null;
   }
-  if (/^https:\/\/groups\.google\.com\/g\/ad-o-matic-beta-testers\/?$/i.test(trimmed)) {
-    return 'https://groups.google.com/g/ad-o-matic-beta-testers';
-  }
-  if (/^https:\/\/(www\.)?ad-o-matic\.com\/(play-console-setup|google-group-setup)(\?|$)/i.test(trimmed)) {
-    return trimmed;
-  }
-  if (/^https:\/\/play\.google\.com\/console(\/|$)/i.test(trimmed)) {
-    return trimmed;
-  }
-  if (/^https:\/\/play\.google\.com\/apps\/testing\/[a-zA-Z0-9._-]+/.test(trimmed)) return trimmed;
   if (/^https:\/\/play\.google\.com\/store\/apps\/details\?/.test(trimmed)) return trimmed;
   return null;
 }
@@ -559,10 +545,8 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
   targetAudience = '',
   lang,
   developerId,
+  appVersionCode,
   crossPromoMode,
-  kindergarten = true,
-  joinBetaPool = true,
-  continueTesting = false,
   fallbackAdmobUnitId,
   renderFallback,
   onFallbackStateChanged,
@@ -613,6 +597,8 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
   const reportNonceRef = useRef<string | null>(null);
   const lastCampaignIdRef = useRef<string | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cardRef = useRef<View>(null);
+  const requestId = useRef(0);
   const verifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wasInFallbackRef = useRef(false);
   const mountedRef = useRef(true);
@@ -661,6 +647,7 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
   };
 
   const loadAd = async () => {
+    const id = ++requestId.current;
     const cleanFallbackId = fallbackAdmobUnitId?.trim() || '';
     const hasConfiguredFallback = Boolean(renderFallbackRef.current || cleanFallbackId);
     const detectedLang = detectClientLanguageCode(lang);
@@ -676,10 +663,11 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
       buildBannerImage: (bannerImageUrl || '').trim(),
       targetAudience: targetAudience.trim(),
       isDebugBuild: isDevMode ? '1' : '0',
-      kindergarten: kindergarten && joinBetaPool ? '1' : '0',
     });
+    if (appVersionCode != null && Number.isSafeInteger(appVersionCode) && appVersionCode > 0) {
+      qs.set('appVersionCode', String(appVersionCode));
+    }
     if (appIconUrl?.trim()) qs.set('appIcon', appIconUrl.trim());
-    if (continueTesting) qs.set('continueTesting', '1');
     if (developerId?.trim()) qs.set('developerId', developerId.trim());
     if (crossPromoMode?.trim()) qs.set('crossPromoMode', crossPromoMode.trim());
     if (lastCampaignIdRef.current) qs.set('excludeCampaignId', lastCampaignIdRef.current);
@@ -692,7 +680,7 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
         'X-App-Lang': detectedLang,
       },
     });
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || id !== requestId.current) return;
     if (!data) {
       scheduleNextPoll(wasInFallbackRef.current ? 60 : 45);
       return;
@@ -798,9 +786,6 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
     reportNonceRef.current = data.nonce || null;
     if (data.ad.campaignId) lastCampaignIdRef.current = data.ad.campaignId;
     const fallbackFromEmptyPool = fallbackType === 'ADMOB_MEDIATION' && Boolean(renderFallbackRef.current);
-    const parsedMissingPeers: KindergartenPeerItem[] = Array.isArray(data.ad.missingPeers)
-      ? data.ad.missingPeers
-      : (Array.isArray(data.missingPeers) ? data.missingPeers : []);
     const parsedSetupInstruction = (typeof data.ad.setupInstruction === 'string' && data.ad.setupInstruction.trim())
       ? data.ad.setupInstruction.trim()
       : ((typeof data.setupInstruction === 'string' && data.setupInstruction.trim()) ? data.setupInstruction.trim() : null);
@@ -808,7 +793,7 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
       ? data.ad.setupSteps
       : (Array.isArray(data.setupSteps) ? data.setupSteps : []);
     const clipText = String(data.ad.copyToClipboard || data.copyToClipboard || data.ad.clipboardText || '').trim() || null;
-    const clipLabel = String(data.ad.copyBadgeLabel || data.copyBadgeLabel || data.uiStrings?.copyGroupBtn || 'Copy group').trim();
+    const clipLabel = String(data.ad.copyBadgeLabel || data.copyBadgeLabel || data.uiStrings?.copyBtn || 'Copy').trim();
     const clipToast = String(data.ad.copiedToastText || data.copiedToastText || data.uiStrings?.copiedToast || 'Copied to clipboard').trim();
     const cleanSelfIconFallback = appIconUrl?.trim() || '';
     const rawIconUrl = String(data.ad.iconUrl || '').trim();
@@ -828,8 +813,6 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
       admobUnitId: resolvedAdmobId,
       capReached: false,
       recheckAfterSeconds: recheckSec,
-      isKindergartenPeerPrompt: Boolean(data.ad.isKindergartenPeerPrompt || data.kindergartenPeerPrompt || parsedMissingPeers.length > 0),
-      kgSetupStage: data.ad.kgSetupStage || data.kgSetupStage || null,
       stepBadge: data.ad.stepBadge || data.stepBadge || null,
       ctaLabel: data.ad.ctaLabel || null,
       setupInstruction: parsedSetupInstruction,
@@ -839,35 +822,58 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
       copyBadgeLabel: clipLabel,
       copiedToastText: clipToast,
       isErrorBanner: false,
-      missingPeers: parsedMissingPeers,
     });
     notifyFallbackTransition(fallbackFromEmptyPool, resolvedAdmobId, fallbackFromEmptyPool ? (data.reason || fallbackType) : 'RESUMED');
 
     if (data.nonce && !fallbackFromEmptyPool) {
       const issuedNonce = data.nonce;
       if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
-      verifyTimerRef.current = setTimeout(() => {
-        if (!mountedRef.current || nonceRef.current !== issuedNonce) return;
-        nonceRef.current = null;
-        fetchAdomatic('/api/v1/ad/verify', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-App-Package': resolvedAppId,
-            'X-App-Debug-Build': isDevMode ? '1' : '0',
-          },
-          body: JSON.stringify({
-            apiKey: 'auto',
-            packageName: resolvedAppId,
-            nonce: issuedNonce,
-            bannerSize: data.ad.bannerSize || reqBannerSize,
-            viewDurationSeconds: 2.2,
-            renderedWidthDp: reqBannerSize === '300x250' ? 300 : 340,
-            renderedHeightDp: reqBannerSize === '300x250' ? 250 : 68,
-            visibleRatio: 1.0,
-          }),
+      let visibleSince: number | null = null;
+      let previousSample = 0;
+      const sample = () => {
+        if (!mountedRef.current || nonceRef.current !== issuedNonce || AppState.currentState !== 'active') return;
+        const card = cardRef.current;
+        if (!card) {
+          visibleSince = null;
+          verifyTimerRef.current = setTimeout(sample, 250);
+          return;
+        }
+        card.measureInWindow((x, y, width, height) => {
+          if (!mountedRef.current || nonceRef.current !== issuedNonce || AppState.currentState !== 'active') return;
+          const viewport = Dimensions.get('window');
+          const w = Math.max(0, Math.min(viewport.width, x + width) - Math.max(0, x));
+          const h = Math.max(0, Math.min(viewport.height, y + height) - Math.max(0, y));
+          const ratio = width >= 200 && height >= 36 ? Math.min(1, w * h / (width * height)) : 0;
+          const now = Date.now();
+          if (now - previousSample > 750) visibleSince = null;
+          previousSample = now;
+          visibleSince = ratio >= 0.5 ? (visibleSince ?? now) : null;
+          if (visibleSince === null || now - visibleSince < 2100) {
+            verifyTimerRef.current = setTimeout(sample, 250);
+            return;
+          }
+          nonceRef.current = null;
+          fetchAdomatic('/api/v1/ad/verify', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-App-Package': resolvedAppId,
+              'X-App-Debug-Build': isDevMode ? '1' : '0',
+            },
+            body: JSON.stringify({
+              apiKey: 'auto',
+              packageName: resolvedAppId,
+              nonce: issuedNonce,
+              bannerSize: data.ad.bannerSize || reqBannerSize,
+              viewDurationSeconds: (now - visibleSince) / 1000,
+              renderedWidthDp: width,
+              renderedHeightDp: height,
+              visibleRatio: ratio,
+            }),
+          });
         });
-      }, 2250);
+      };
+      verifyTimerRef.current = setTimeout(sample, 100);
     }
 
     scheduleNextPoll(fallbackFromEmptyPool ? recheckSec : 45);
@@ -877,18 +883,23 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
     mountedRef.current = true;
     loadAd();
     const sub = AppState.addEventListener('change', (nextState) => {
+      nonceRef.current = null;
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+      if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
       if (nextState === 'active' && mountedRef.current) {
         loadAd();
       }
     });
     return () => {
       mountedRef.current = false;
+      requestId.current++;
+      nonceRef.current = null;
       sub.remove();
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
       if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
     };
-  }, [resolvedAppId, cleanTitleHint, bannerText, bannerImageUrl, reqBannerSize, targetAudience, developerId, fallbackAdmobUnitId]);
+  }, [resolvedAppId, cleanTitleHint, bannerText, bannerImageUrl, reqBannerSize, targetAudience, developerId, appVersionCode, crossPromoMode, appIconUrl, lang, fallbackAdmobUnitId]);
 
   const inFallback =
     ad.active === false ||
@@ -909,9 +920,7 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
   const effectiveBorderCol = ad.isErrorBanner ? 'rgba(220,38,38,0.55)' : borderCol;
   const isBoxSlot = reqBannerSize === '300x250' || ad.bannerType === 'BOX' || ad.bannerSize === '300x250';
   const isCopyOnlyStage = Boolean(
-    ad.copyOnlyOnPress ||
-      ad.kgSetupStage === 'ADD_PLAY_CONSOLE_GROUP' ||
-      ad.kgSetupStage === 'BETA_ACCESS_UNREACHABLE',
+    ad.copyOnlyOnPress
   );
   const copiedShortLabel = `✓ ${(ad.copiedToastText || 'Copied').split(':')[0].split(' ')[0]}`;
   const effectiveCta = (isCopyOnlyStage && copiedRecently)
@@ -924,7 +933,7 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
 
   const handleCopyInBannerAction = () => {
     triggerClipboardCopy(
-      ad.copyToClipboard || 'ad-o-matic-beta-testers@googlegroups.com',
+      ad.copyToClipboard || '',
       ad.copiedToastText,
     );
     if (isCopyOnlyStage && !ad.isErrorBanner && clickNonceRef.current) {
@@ -940,41 +949,8 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
           nonce: cn,
           packageName: resolvedAppId,
         }),
-      }).finally(() => {
-        if (mountedRef.current && ad.isKindergartenPeerPrompt) {
-          if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-          copiedTimerRef.current = setTimeout(() => {
-            if (mountedRef.current) {
-              setCopiedRecently(false);
-              loadAd();
-            }
-          }, 3200);
-        }
       });
     }
-  };
-
-  const handlePeerPress = (peer: KindergartenPeerItem) => {
-    if (ad.copyToClipboard) triggerClipboardCopy(ad.copyToClipboard, ad.copiedToastText);
-    const target = resolveLockedStoreUrl(peer.appId, peer.url || peer.storeUrl || '');
-    if (!target) return;
-    if (clickNonceRef.current) {
-      const cn = clickNonceRef.current;
-      fetchAdomatic('/api/v1/ad/click', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          campaignId: ad.campaignId || peer.appId,
-          targetPeerAppId: peer.appId,
-          publisherApiKey: 'auto',
-          nonce: cn,
-          packageName: resolvedAppId,
-        }),
-      }).finally(() => {
-        if (mountedRef.current && ad.isKindergartenPeerPrompt) loadAd();
-      });
-    }
-    Linking.openURL(target).catch(() => {});
   };
 
   const handlePress = () => {
@@ -983,10 +959,6 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
       return;
     }
     if (ad.copyToClipboard) triggerClipboardCopy(ad.copyToClipboard, ad.copiedToastText);
-    if (ad.isKindergartenPeerPrompt && ad.missingPeers && ad.missingPeers.length > 0) {
-      handlePeerPress(ad.missingPeers[0]);
-      return;
-    }
     const target = resolveLockedStoreUrl(
       ad.appId,
       ad.storeUrl,
@@ -1008,8 +980,6 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
           nonce: cn,
           packageName: resolvedAppId,
         }),
-      }).finally(() => {
-        if (mountedRef.current && ad.isKindergartenPeerPrompt) loadAd();
       });
     }
     Linking.openURL(target).catch(() => {});
@@ -1046,7 +1016,7 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
 
   return (
     <View style={styles.wrapper}>
-      <View style={[styles.card, isBoxSlot ? styles.cardBox : null, { backgroundColor: surfaceBg, borderColor: effectiveBorderCol }]}>
+      <View ref={cardRef} collapsable={false} style={[styles.card, isBoxSlot ? styles.cardBox : null, { backgroundColor: surfaceBg, borderColor: effectiveBorderCol }]}>
         <View style={styles.adBodyWrap}>
           <Pressable
             onPress={handlePress}
@@ -1059,7 +1029,7 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
                 resizeMode={bannerImageFit === 'contain' ? 'contain' : 'cover'}
               />
             ) : null}
-            {!hasCustomImage || ad.isKindergartenPeerPrompt || ad.isErrorBanner ? (
+            {!hasCustomImage || ad.isErrorBanner ? (
               isBoxSlot ? (
                 <View style={styles.boxBodyCol}>
                   <View
@@ -1080,7 +1050,7 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
                   ) : null}
                   <Text style={[styles.boxTitle, { color: inkPrimary }]}>{ad.title}</Text>
                   {ad.description ? (
-                    <Text selectable={Boolean(ad.isKindergartenPeerPrompt)} style={[styles.boxDesc, { color: inkSecondary }]}>{ad.description}</Text>
+                    <Text style={[styles.boxDesc, { color: inkSecondary }]}>{ad.description}</Text>
                   ) : null}
                   <View style={[styles.boxCtaBtn, { backgroundColor: effectiveAccentCol }]}>
                     <Text style={styles.ctaText}>{effectiveCta}</Text>
@@ -1121,7 +1091,6 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
                         fontSize={10.6}
                         lineHeight={14}
                         startOffsetMs={500}
-                        selectable={Boolean(ad.isKindergartenPeerPrompt)}
                         containerStyle={{ alignSelf: 'stretch', minWidth: 0 }}
                         style={[styles.desc, { color: inkSecondary }]}
                       />
@@ -1140,14 +1109,14 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
           </Pressable>
         </View>
 
-        {stepItems.length > 0 || ad.copyToClipboard || (ad.missingPeers && ad.missingPeers.length > 0) ? (
-          <View style={[styles.kgBox, { backgroundColor: ad.isErrorBanner ? (isDark ? 'rgba(220,38,38,0.16)' : 'rgba(220,38,38,0.08)') : (isDark ? 'rgba(37,99,235,0.12)' : 'rgba(37,99,235,0.06)') }]}>
+        {stepItems.length > 0 || ad.copyToClipboard ? (
+          <View style={[styles.setupBox, { backgroundColor: ad.isErrorBanner ? (isDark ? 'rgba(220,38,38,0.16)' : 'rgba(220,38,38,0.08)') : (isDark ? 'rgba(37,99,235,0.12)' : 'rgba(37,99,235,0.06)') }]}>
             {stepItems.map((stepLine, idx) => (
               <View key={idx} style={styles.stepRow}>
                 <View style={[styles.stepDot, { backgroundColor: ad.isErrorBanner ? 'rgba(220,38,38,0.18)' : 'rgba(37,99,235,0.16)', borderColor: accentCol }]}>
                   <Text style={[styles.stepDotText, { color: accentCol }]}>{idx + 1}</Text>
                 </View>
-                <Text selectable style={[styles.kgInstr, { color: inkPrimary, flex: 1 }]}>
+                <Text selectable style={[styles.setupInstr, { color: inkPrimary, flex: 1 }]}>
                   {stepLine.replace(/^\d+\.\s*/, '')}
                 </Text>
               </View>
@@ -1168,32 +1137,10 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
                 </Text>
                 <View style={[styles.copyChipBadge, { backgroundColor: copiedRecently ? '#059669' : accentCol }]}>
                   <Text style={styles.copyChipBadgeText}>
-                    {copiedRecently ? copiedShortLabel : (ad.copyBadgeLabel || 'Copy group')}
+                    {copiedRecently ? copiedShortLabel : (ad.copyBadgeLabel || 'Copy')}
                   </Text>
                 </View>
               </Pressable>
-            ) : null}
-            {ad.missingPeers && ad.missingPeers.length > 0 ? (
-              <View style={styles.kgPeersCol}>
-                {ad.missingPeers.slice(0, 4).map((peer) => (
-                  <Pressable
-                    key={peer.appId}
-                    onPress={() => handlePeerPress(peer)}
-                    style={[
-                      styles.kgPeerChip,
-                      {
-                        borderColor: isDark ? 'rgba(96,165,250,0.45)' : 'rgba(37,99,235,0.35)',
-                        backgroundColor: isDark ? 'rgba(37,99,235,0.18)' : 'rgba(37,99,235,0.09)',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.kgPeerTitle, { color: inkPrimary }]}>
-                      {peer.title || peer.appId}
-                    </Text>
-                    <Text style={[styles.kgPeerCta, { color: accentCol }]}>{ui.installCta}</Text>
-                  </Pressable>
-                ))}
-              </View>
             ) : null}
           </View>
         ) : null}
@@ -1322,7 +1269,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   ctaText: { color: '#FFFFFF', fontSize: 10, fontWeight: '600' },
-  kgBox: { paddingHorizontal: 10, paddingVertical: 7, gap: 5 },
+  setupBox: { paddingHorizontal: 10, paddingVertical: 7, gap: 5 },
   stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   stepDot: {
     width: 15,
@@ -1334,7 +1281,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   stepDotText: { fontSize: 8.5, fontWeight: '700' },
-  kgInstr: { fontSize: 10, fontWeight: '500', lineHeight: 13.5 },
+  setupInstr: { fontSize: 10, fontWeight: '500', lineHeight: 13.5 },
   copyChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1357,18 +1304,6 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   copyChipBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
-  kgPeersCol: { gap: 4 },
-  kgPeerChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 6,
-    borderWidth: 0.8,
-  },
-  kgPeerTitle: { fontSize: 10, fontWeight: '600', flex: 1, marginRight: 6 },
-  kgPeerCta: { fontSize: 9.5, fontWeight: '700', color: '#2563EB' },
   divider: {
     height: 0.6,
     marginHorizontal: 8,

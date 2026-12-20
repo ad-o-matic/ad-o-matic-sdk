@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
 Color? _parseHexColor(String? raw) {
@@ -167,19 +168,6 @@ class HouseAdUiConfig {
   }
 }
 
-class HouseAdPeerItem {
-  final String appId;
-  final String title;
-  final String url;
-  final String storeUrl;
-
-  const HouseAdPeerItem({
-    required this.appId,
-    required this.title,
-    this.url = '',
-    this.storeUrl = '',
-  });
-}
 
 class HouseAdData {
   final String? campaignId;
@@ -201,8 +189,6 @@ class HouseAdData {
   final String appClass;
   final String? approvedWebDomain;
   final HouseAdUiConfig uiConfig;
-  final bool isKindergartenPeerPrompt;
-  final String? kgSetupStage;
   final String? stepBadge;
   final String? ctaLabel;
   final String? setupInstruction;
@@ -214,7 +200,6 @@ class HouseAdData {
   final bool isErrorBanner;
   final String? errorCode;
   final String? rejectionReason;
-  final List<HouseAdPeerItem> missingPeers;
 
   const HouseAdData({
     this.campaignId,
@@ -236,20 +221,17 @@ class HouseAdData {
     this.appClass = 'NETWORK_APP',
     this.approvedWebDomain,
     this.uiConfig = const HouseAdUiConfig(),
-    this.isKindergartenPeerPrompt = false,
-    this.kgSetupStage,
     this.stepBadge,
     this.ctaLabel,
     this.setupInstruction,
     this.setupSteps = const [],
     this.copyToClipboard,
     this.copyOnlyOnPress = false,
-    this.copyBadgeLabel = 'Copy group',
+    this.copyBadgeLabel = 'Copy',
     this.copiedToastText = 'Copied to clipboard',
     this.isErrorBanner = false,
     this.errorCode,
     this.rejectionReason,
-    this.missingPeers = const [],
   });
 }
 
@@ -266,8 +248,13 @@ class HouseAdBanner extends StatefulWidget {
   final String apiKey;
   final String? developerId;
   final String? crossPromoMode;
+  /// Positive build number from the host application.
+  final int? appVersionCode;
+  @Deprecated('Ignored. Remove this argument.')
   final bool kindergarten;
+  @Deprecated('Ignored. Remove this argument.')
   final bool joinBetaPool;
+  @Deprecated('Ignored. Remove this argument.')
   final bool continueTesting;
   final String? fallbackAdmobUnitId;
   final Widget Function(BuildContext context, String? admobUnitId)? fallbackBuilder;
@@ -288,8 +275,9 @@ class HouseAdBanner extends StatefulWidget {
     this.apiKey = 'auto',
     this.developerId,
     this.crossPromoMode,
-    this.kindergarten = true,
-    this.joinBetaPool = true,
+    this.appVersionCode,
+    this.kindergarten = false,
+    this.joinBetaPool = false,
     this.continueTesting = false,
     this.fallbackAdmobUnitId,
     this.fallbackBuilder,
@@ -373,28 +361,6 @@ class HouseAdBanner extends StatefulWidget {
     try {
       final u = Uri.parse(rawStoreUrl.trim());
       if (u.scheme == 'https' &&
-          u.host.toLowerCase() == 'groups.google.com' &&
-          (u.path == '/g/ad-o-matic-beta-testers' ||
-              u.path == '/g/ad-o-matic-beta-testers/')) {
-        return Uri.https('groups.google.com', '/g/ad-o-matic-beta-testers');
-      }
-      if (u.scheme == 'https' &&
-          (u.host.toLowerCase() == 'ad-o-matic.com' ||
-              u.host.toLowerCase() == 'www.ad-o-matic.com') &&
-          (u.path == '/play-console-setup' || u.path == '/google-group-setup')) {
-        return u;
-      }
-      if (u.scheme == 'https' &&
-          u.host.toLowerCase() == 'play.google.com' &&
-          (u.path == '/console' || u.path.startsWith('/console/'))) {
-        return u;
-      }
-      if (u.scheme == 'https' &&
-          u.host.toLowerCase() == 'play.google.com' &&
-          u.path == '/apps/testing/$pkg') {
-        return Uri.https('play.google.com', '/apps/testing/$pkg');
-      }
-      if (u.scheme == 'https' &&
           u.host.toLowerCase() == 'play.google.com' &&
           u.path == '/store/apps/details' &&
           u.queryParameters['id']?.toLowerCase() == pkg.toLowerCase()) {
@@ -423,12 +389,13 @@ class _HouseAdBannerState extends State<HouseAdBanner>
   String? _activeReportNonce;
   String? _lastCampaignId;
   Timer? _visibilityTick;
-  int _visibleAccumMs = 0;
+  final _visibleClock = Stopwatch();
+  int _lastVisibleSample = 0;
   int _rotationAccumMs = 0;
   int _recheckIntervalMs = 60000;
   bool _wasInFallback = false;
   bool _verifiedCurrentAd = false;
-  bool _appResumed = true;
+  bool _appResumed = (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
 
   void _notifyFallbackTransition(bool inFallback, String? admobId) {
     if (inFallback != _wasInFallback) {
@@ -520,9 +487,7 @@ class _HouseAdBannerState extends State<HouseAdBanner>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appResumed = state == AppLifecycleState.resumed;
-    if (_appResumed && (_currentAd?.isKindergartenPeerPrompt == true)) {
-      _loadNextAd();
-    }
+    if (!_appResumed) _resetVisibility();
   }
 
   String _resolveLangCode() {
@@ -537,12 +502,6 @@ class _HouseAdBannerState extends State<HouseAdBanner>
         'Content-Type': 'application/json',
         'X-App-Package': _effectivePackage,
         'X-App-Debug-Build': kDebugMode ? '1' : '0',
-        if (widget.targetAudience.trim().isNotEmpty)
-          'X-Target-Audience': widget.targetAudience.trim(),
-        if ((widget.developerId ?? '').trim().isNotEmpty)
-          'X-Developer-Id': widget.developerId!.trim(),
-        if ((widget.crossPromoMode ?? '').trim().isNotEmpty)
-          'X-Cross-Promo-Mode': widget.crossPromoMode!.trim(),
       };
 
   Future<({int statusCode, String body})?> _requestJsonWithStatus({
@@ -628,8 +587,8 @@ class _HouseAdBannerState extends State<HouseAdBanner>
       'platform': platformParam,
       'lang': langCode,
       'isDebugBuild': dbgFlag,
-      'kindergarten': (widget.kindergarten && widget.joinBetaPool) ? '1' : '0',
-      if (widget.continueTesting) 'continueTesting': '1',
+      if ((widget.appVersionCode ?? 0) > 0)
+        'appVersionCode': widget.appVersionCode.toString(),
       if (_lastCampaignId != null && _lastCampaignId!.isNotEmpty)
         'excludeCampaignId': _lastCampaignId!,
       if (widget.targetAudience.trim().isNotEmpty)
@@ -794,7 +753,7 @@ class _HouseAdBannerState extends State<HouseAdBanner>
         _currentNonce = (nonce != null && nonce.isNotEmpty) ? nonce : null;
         _activeImpressionNonce = _currentNonce;
         _activeReportNonce = _currentNonce;
-        _visibleAccumMs = 0;
+        _resetVisibility();
         _rotationAccumMs = 0;
         _recheckIntervalMs = recheckSec * 1000;
         _verifiedCurrentAd = false;
@@ -819,33 +778,11 @@ class _HouseAdBannerState extends State<HouseAdBanner>
                 ?.trim();
         final clipLabel = ((adObj['copyBadgeLabel'] ??
                     json['copyBadgeLabel'] ??
-                    uiMap?['copyGroupBtn']) as String?)
+                    uiMap?['copyBtn']) as String?)
                 ?.trim();
         final clipToast = ((adObj['copiedToastText'] ??
                     json['copiedToastText']) as String?)
                 ?.trim();
-        final rawPeers = (adObj['missingPeers'] is List)
-            ? (adObj['missingPeers'] as List)
-            : ((json['missingPeers'] is List)
-                ? (json['missingPeers'] as List)
-                : const []);
-        final parsedPeers = <HouseAdPeerItem>[];
-        for (final entry in rawPeers) {
-          if (entry is Map) {
-            final pid = (entry['appId'] ?? '').toString().trim();
-            if (pid.isNotEmpty) {
-              parsedPeers.add(HouseAdPeerItem(
-                appId: pid,
-                title: (entry['title'] ?? pid).toString(),
-                url: (entry['url'] ?? '').toString(),
-                storeUrl: (entry['storeUrl'] ?? '').toString(),
-              ));
-            }
-          }
-        }
-        final isKgPrompt = adObj['isKindergartenPeerPrompt'] == true ||
-            json['kindergartenPeerPrompt'] == true ||
-            parsedPeers.isNotEmpty;
         final resolvedSize = (adObj['bannerSize'] as String?) ?? reqSize;
         final resolvedType = (adObj['bannerType'] as String?) ??
             (resolvedSize == '300x250' ? 'BOX' : 'STRIP');
@@ -877,17 +814,14 @@ class _HouseAdBannerState extends State<HouseAdBanner>
                 ? (adObj['approvedWebDomain'] as String).trim()
                 : null,
             uiConfig: uiCfg,
-            isKindergartenPeerPrompt: isKgPrompt,
-            kgSetupStage: (adObj['kgSetupStage'] ?? json['kgSetupStage'])?.toString(),
             stepBadge: (adObj['stepBadge'] ?? json['stepBadge'])?.toString(),
             ctaLabel: (adObj['ctaLabel'] as String?)?.trim(),
             setupInstruction: rawSetupInstr,
             setupSteps: parsedSteps,
             copyToClipboard: (clipText != null && clipText.isNotEmpty) ? clipText : null,
             copyOnlyOnPress: adObj['copyOnlyOnPress'] == true || json['copyOnlyOnPress'] == true,
-            copyBadgeLabel: (clipLabel != null && clipLabel.isNotEmpty) ? clipLabel : 'Copy group',
+            copyBadgeLabel: (clipLabel != null && clipLabel.isNotEmpty) ? clipLabel : 'Copy',
             copiedToastText: (clipToast != null && clipToast.isNotEmpty) ? clipToast : 'Copied to clipboard',
-            missingPeers: parsedPeers,
           );
         });
         final nowFallbackFromAd =
@@ -895,6 +829,11 @@ class _HouseAdBannerState extends State<HouseAdBanner>
         _notifyFallbackTransition(nowFallbackFromAd, resolvedFallbackUnit);
       }
     } catch (_) {}
+  }
+
+  void _resetVisibility() {
+    _visibleClock..stop()..reset();
+    _lastVisibleSample = 0;
   }
 
   void _startViewabilityAndRotationLoop() {
@@ -908,12 +847,42 @@ class _HouseAdBannerState extends State<HouseAdBanner>
           _currentAd!.fallbackType == 'CLEAN_UI_HIDE' ||
           (_currentAd!.fallbackType == 'ADMOB_MEDIATION' &&
               (_currentAd!.capReached || widget.fallbackBuilder != null));
-      if (!isFallbackMode && _appResumed && !_verifiedCurrentAd && _currentAd?.active == true) {
-        _visibleAccumMs += 500;
-        if (_visibleAccumMs >= 2500) {
-          _verifiedCurrentAd = true;
-          _verifyImpression(_visibleAccumMs / 1000.0);
+      final box = context.findRenderObject();
+      final mediaSize = MediaQuery.maybeSizeOf(context);
+      if (!isFallbackMode && _appResumed && !_verifiedCurrentAd && _currentNonce != null &&
+          _currentAd?.isErrorBanner != true && box is RenderBox &&
+          box.attached && box.hasSize && !box.size.isEmpty &&
+          mediaSize != null && !mediaSize.isEmpty &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
+        var screen = Offset.zero & mediaSize;
+        context.visitAncestorElements((element) {
+          if (element is RenderObjectElement) {
+            final ancestor = element.renderObject;
+            if (ancestor is RenderBox && ancestor is RenderAbstractViewport && ancestor.hasSize) {
+              screen = screen.intersect(ancestor.localToGlobal(Offset.zero) & ancestor.size);
+            }
+          }
+          return !screen.isEmpty;
+        });
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        final clipped = screen.intersect(rect);
+        final ratio = clipped.isEmpty || !rect.isFinite ? 0.0 :
+            (clipped.width * clipped.height / (rect.width * rect.height)).clamp(0.0, 1.0).toDouble();
+        if (ratio >= 0.5 && rect.width >= 200 && rect.height >= 36) {
+          if (_visibleClock.elapsedMilliseconds - _lastVisibleSample > 900) {
+            _resetVisibility();
+          }
+          _visibleClock.start();
+          _lastVisibleSample = _visibleClock.elapsedMilliseconds;
+          if (_lastVisibleSample >= 2000) {
+            _verifiedCurrentAd = true;
+            _verifyImpression(_lastVisibleSample / 1000.0, box.size, ratio);
+          }
+        } else {
+          _resetVisibility();
         }
+      } else {
+        _resetVisibility();
       }
       final targetIntervalMs =
           isFallbackMode ? _recheckIntervalMs : rotationIntervalMs;
@@ -924,7 +893,7 @@ class _HouseAdBannerState extends State<HouseAdBanner>
     });
   }
 
-  Future<void> _verifyImpression(double durationSec) async {
+  Future<void> _verifyImpression(double durationSec, Size size, double ratio) async {
     final nonce = _currentNonce;
     if (nonce == null) return;
     _currentNonce = null;
@@ -934,9 +903,9 @@ class _HouseAdBannerState extends State<HouseAdBanner>
       'viewDurationSeconds': durationSec,
       'bannerSize': _currentAd?.bannerSize ?? '320x50',
       'packageName': _effectivePackage,
-      'renderedWidthDp': 340.0,
-      'renderedHeightDp': 60.0,
-      'visibleRatio': 1.0,
+      'renderedWidthDp': size.width,
+      'renderedHeightDp': size.height,
+      'visibleRatio': ratio,
     });
     await _requestJson(
       pathAndQuery: '/api/v1/ad/verify',
@@ -945,51 +914,13 @@ class _HouseAdBannerState extends State<HouseAdBanner>
     );
   }
 
-  Future<void> _handlePeerTap(HouseAdData ad, HouseAdPeerItem peer) async {
-    if ((ad.copyToClipboard ?? '').trim().isNotEmpty) {
-      _copyTextToClipboard(ad.copyToClipboard!, ad.copiedToastText);
-    }
-    final safeUri = HouseAdBanner.resolveLockedStoreUri(
-      adAppId: peer.appId,
-      rawStoreUrl: peer.url.isNotEmpty ? peer.url : peer.storeUrl,
-      isIos: _isIos,
-    );
-    if (safeUri == null) return;
-
-    final cn = _activeImpressionNonce;
-    if (cn != null) {
-      final body = jsonEncode({
-        'campaignId': ad.campaignId ?? peer.appId,
-        'targetPeerAppId': peer.appId,
-        'publisherApiKey': widget.apiKey,
-        'nonce': cn,
-        'packageName': _effectivePackage,
-      });
-      unawaited(
-        _requestJson(
-          pathAndQuery: '/api/v1/ad/click',
-          method: 'POST',
-          jsonBody: body,
-        ).then((_) {
-          if (mounted) _loadNextAd();
-        }),
-      );
-    }
-
-    if (widget.onOpenStore != null) {
-      await widget.onOpenStore!(safeUri);
-    }
-  }
-
   bool _isCopyOnlyStage(HouseAdData ad) =>
-      ad.copyOnlyOnPress ||
-      ad.kgSetupStage == 'ADD_PLAY_CONSOLE_GROUP' ||
-      ad.kgSetupStage == 'BETA_ACCESS_UNREACHABLE';
+      ad.copyOnlyOnPress;
 
   void _handleCopyInBannerTap(HouseAdData ad) {
     final clip = (ad.copyToClipboard ?? '').trim().isNotEmpty
         ? ad.copyToClipboard!.trim()
-        : 'ad-o-matic-beta-testers@googlegroups.com';
+        : '';
     _copyTextToClipboard(clip, ad.copiedToastText);
     if (_isCopyOnlyStage(ad) && !ad.isErrorBanner && _activeImpressionNonce != null) {
       final cn = _activeImpressionNonce!;
@@ -1022,10 +953,6 @@ class _HouseAdBannerState extends State<HouseAdBanner>
     }
     if ((ad.copyToClipboard ?? '').trim().isNotEmpty) {
       _copyTextToClipboard(ad.copyToClipboard!, ad.copiedToastText);
-    }
-    if (ad.isKindergartenPeerPrompt && ad.missingPeers.isNotEmpty) {
-      await _handlePeerTap(ad, ad.missingPeers.first);
-      return;
     }
     final safeUri = HouseAdBanner.resolveLockedStoreUri(
       adAppId: ad.appId,
@@ -1210,7 +1137,6 @@ class _HouseAdBannerState extends State<HouseAdBanner>
                           ),
                         ),
                       if (!hasCustomImage ||
-                          ad.isKindergartenPeerPrompt ||
                           ad.isErrorBanner)
                         if (isBoxSlot)
                           Padding(
@@ -1479,8 +1405,7 @@ class _HouseAdBannerState extends State<HouseAdBanner>
               ],
             ),
             if (stepItems.isNotEmpty ||
-                (ad.copyToClipboard ?? '').trim().isNotEmpty ||
-                ad.missingPeers.isNotEmpty)
+                (ad.copyToClipboard ?? '').trim().isNotEmpty)
               Container(
                 color: accentCol.withAlpha(ad.isErrorBanner ? 20 : 14),
                 padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
@@ -1594,59 +1519,6 @@ class _HouseAdBannerState extends State<HouseAdBanner>
                           ),
                         ),
                       ),
-                    ],
-                    if (ad.missingPeers.isNotEmpty) ...[
-                      if (stepItems.isNotEmpty || (ad.copyToClipboard ?? '').trim().isNotEmpty)
-                        const SizedBox(height: 5),
-                      ...ad.missingPeers.take(4).map((peer) {
-                        final label =
-                            peer.title.isNotEmpty ? peer.title : peer.appId;
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(6),
-                            onTap: () => _handlePeerTap(ad, peer),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: accentCol.withAlpha(24),
-                                border: Border.all(
-                                  color: accentCol.withAlpha(110),
-                                  width: 0.8,
-                                ),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      label,
-                                      style: TextStyle(
-                                        fontSize: 10.0,
-                                        fontWeight: FontWeight.w600,
-                                        height: 1.25,
-                                        color: inkPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    _installCtaLabel,
-                                    style: TextStyle(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: accentCol,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
                     ],
                   ],
                 ),

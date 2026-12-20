@@ -218,27 +218,18 @@ data class HouseAd(
     val cancelLabel: String = "Cancel",
     val reportLabel: String = "Report",
     val uiConfig: AdomaticUiConfig = AdomaticUiConfig(),
-    val isKindergartenPeerPrompt: Boolean = false,
-    val kgSetupStage: String? = null,
     val stepBadge: String? = null,
     val setupInstruction: String? = null,
     val setupSteps: List<String> = emptyList(),
     val copyToClipboard: String? = null,
     val copyOnlyOnPress: Boolean = false,
-    val copyBadgeLabel: String = "Copy group",
+    val copyBadgeLabel: String = "Copy",
     val copiedToastText: String = "Copied to clipboard",
     val isErrorBanner: Boolean = false,
     val errorCode: String? = null,
     val rejectionReason: String? = null,
-    val missingPeers: List<KindergartenPeerItem> = emptyList()
 )
 
-data class KindergartenPeerItem(
-    val appId: String,
-    val title: String,
-    val url: String = "",
-    val storeUrl: String = ""
-)
 
 private object AdomaticEndpointResolver {
     private const val PRIMARY_URL = "https://ad-o-matic.com"
@@ -317,9 +308,10 @@ class HouseAdManager(
     val crossPromoMode: String? = null,
     val fallbackAdmobUnitId: String? = null,
     val hasFallback: Boolean = false,
-    val kindergarten: Boolean = true,
-    val joinBetaPool: Boolean = true,
-    val continueTesting: Boolean = false
+    // Legacy arguments are accepted for source compatibility only.
+    @Deprecated("Ignored") val kindergarten: Boolean = false,
+    @Deprecated("Ignored") val joinBetaPool: Boolean = false,
+    @Deprecated("Ignored") val continueTesting: Boolean = false
 ) {
     private val scope = CoroutineScope(Dispatchers.IO)
     private val _currentAd = MutableStateFlow<HouseAd?>(null)
@@ -330,15 +322,6 @@ class HouseAdManager(
     private var activeReportNonce: String? = null
     private var lastCampaignId: String? = null
     private var selfIconUploaded: Boolean = false
-    private val kgPrefs = try { context.getSharedPreferences("adomatic_kg_peers", Context.MODE_PRIVATE) } catch (_: Exception) { null }
-    @Volatile
-    private var trackedKgPeerPackages: List<String> = try {
-        kgPrefs?.getString("tracked", "")
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?: emptyList()
-    } catch (_: Exception) { emptyList() }
 
     private val hostPackageName: String = try { context.packageName ?: "" } catch (_: Exception) { "" }
     private val hostAppTitle: String = try {
@@ -386,54 +369,12 @@ class HouseAdManager(
         } else ""
     } catch (_: Exception) { "" }
 
-    private fun buildInstalledKgPeersSnapshot(): Pair<String, String> {
-        val tracked = trackedKgPeerPackages
-        if (tracked.isEmpty()) return "" to ""
-        val pm = context.packageManager
-        val hasFullVisibility = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || try {
-            context.checkCallingOrSelfPermission("android.permission.QUERY_ALL_PACKAGES") == PackageManager.PERMISSION_GRANTED
-        } catch (_: Exception) { false }
-        val prevVisible = try {
-            kgPrefs?.getStringSet("seen_visible", emptySet())?.toMutableSet() ?: mutableSetOf()
-        } catch (_: Exception) { mutableSetOf<String>() }
-        val installedNow = mutableListOf<String>()
-        val checkedNow = mutableListOf<String>()
-        var visibleChanged = false
-        for (pkg in tracked) {
-            if (pkg.isBlank() || pkg.equals(hostPackageName, ignoreCase = true)) continue
-            val isInstalled = try {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(pkg, 0)
-                true
-            } catch (_: Exception) { false }
-            if (isInstalled) {
-                installedNow.add(pkg)
-                checkedNow.add(pkg)
-                if (prevVisible.add(pkg)) visibleChanged = true
-            } else if (hasFullVisibility || prevVisible.contains(pkg)) {
-                // Only assert uninstall when OS visibility permits checking pkg (Android <11, QUERY_ALL_PACKAGES, or previously visible)
-                checkedNow.add(pkg)
-            }
-        }
-        if (visibleChanged) {
-            try { kgPrefs?.edit()?.putStringSet("seen_visible", prevVisible)?.apply() } catch (_: Exception) {}
-        }
-        return checkedNow.joinToString(",") to installedNow.joinToString(",")
-    }
 
     private fun commonHeaders(): Map<String, String> = buildMap {
         put("X-App-Package", hostPackageName)
         put("X-App-Version-Code", appVersionCode.toString())
         put("X-App-Debug-Build", if (isDebuggableBuild) "1" else "0")
-        if (targetAudience.isNotBlank()) put("X-Target-Audience", targetAudience.trim())
         if (appSigSha256.isNotEmpty()) put("X-App-Sig-Sha256", appSigSha256)
-        if (!developerId.isNullOrBlank()) put("X-Developer-Id", developerId)
-        if (!crossPromoMode.isNullOrBlank()) put("X-Cross-Promo-Mode", crossPromoMode.trim())
-        val (checkedCsv, installedCsv) = buildInstalledKgPeersSnapshot()
-        if (checkedCsv.isNotEmpty()) {
-            put("X-Checked-Kg-Peers", checkedCsv)
-            put("X-Installed-Kg-Peers", installedCsv)
-        }
     }
 
     fun getBuildEmbeddedSelfAd(): HouseAd {
@@ -476,8 +417,6 @@ class HouseAdManager(
                     append("&lang=${URLEncoder.encode(langCode, "UTF-8")}")
                     append("&appVersionCode=$appVersionCode")
                     append("&isDebugBuild=$dbgFlag")
-                    append("&kindergarten=${if (kindergarten && joinBetaPool) "1" else "0"}")
-                    if (continueTesting) append("&continueTesting=1")
                     if (!lastCampaignId.isNullOrBlank()) append("&excludeCampaignId=${URLEncoder.encode(lastCampaignId, "UTF-8")}")
                     if (targetAudience.isNotBlank()) append("&targetAudience=${URLEncoder.encode(targetAudience.trim(), "UTF-8")}")
                     if (!developerId.isNullOrBlank()) append("&developerId=${URLEncoder.encode(developerId, "UTF-8")}")
@@ -574,21 +513,6 @@ class HouseAdManager(
                     val capReachedFlag = json.optBoolean("capReached", false)
                     val hideSlotFlag = json.optBoolean("hideSlot", false)
                     val recheckSec = json.optInt("recheckAfterSeconds", 60).coerceIn(15, 300)
-                    val kgPkgsJson = json.optJSONArray("kindergartenPeerPackages")
-                    if (kgPkgsJson != null) {
-                        val updatedTracked = mutableListOf<String>()
-                        for (i in 0 until kgPkgsJson.length()) {
-                            val pkgItem = kgPkgsJson.optString(i, "").trim()
-                            if (pkgItem.isNotEmpty() && VALID_ANDROID_PKG_REGEX.matches(pkgItem)) {
-                                updatedTracked.add(pkgItem)
-                            }
-                        }
-                        if (updatedTracked.isNotEmpty()) {
-                            val distinctTracked = updatedTracked.distinct().take(200)
-                            trackedKgPeerPackages = distinctTracked
-                            try { kgPrefs?.edit()?.putString("tracked", distinctTracked.joinToString(","))?.apply() } catch (_: Exception) {}
-                        }
-                    }
                     if (!json.isNull("ad") && json.has("ad")) {
                         val adObj = json.getJSONObject("ad")
                         val nonce = json.optString("nonce", "").takeIf { it.isNotBlank() && it != "null" }
@@ -625,32 +549,11 @@ class HouseAdManager(
                             ?: json.optString("copyToClipboard", "").takeIf { it.isNotBlank() && it != "null" }
                             ?: adObj.optString("clipboardText", "").takeIf { it.isNotBlank() && it != "null" }
                         val clipLabel = adObj.optString("copyBadgeLabel", "").takeIf { it.isNotBlank() && it != "null" }
-                            ?: uiStrings?.optString("copyGroupBtn", "Copy group")?.takeIf { it.isNotBlank() }
-                            ?: "Copy group"
+                            ?: uiStrings?.optString("copyBtn", "Copy")?.takeIf { it.isNotBlank() }
+                            ?: "Copy"
                         val clipToast = adObj.optString("copiedToastText", "").takeIf { it.isNotBlank() && it != "null" }
                             ?: json.optString("copiedToastText", "").takeIf { it.isNotBlank() && it != "null" }
                             ?: "Copied to clipboard"
-                        val peersArr = adObj.optJSONArray("missingPeers") ?: json.optJSONArray("missingPeers")
-                        val peersList = mutableListOf<KindergartenPeerItem>()
-                        if (peersArr != null) {
-                            for (i in 0 until peersArr.length()) {
-                                val pObj = peersArr.optJSONObject(i) ?: continue
-                                val pId = pObj.optString("appId", "").trim()
-                                if (pId.isNotEmpty()) {
-                                    peersList.add(
-                                        KindergartenPeerItem(
-                                            appId = pId,
-                                            title = pObj.optString("title", pId),
-                                            url = pObj.optString("url", ""),
-                                            storeUrl = pObj.optString("storeUrl", "")
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                        val isKgPrompt = adObj.optBoolean("isKindergartenPeerPrompt", false) ||
-                            json.optBoolean("kindergartenPeerPrompt", false) ||
-                            peersList.isNotEmpty()
                         val resolvedSize = adObj.optString("bannerSize", reqBannerSize)
                         val resolvedType = adObj.optString("bannerType", if (resolvedSize == "300x250") "BOX" else "STRIP")
                         val customCta = adObj.optString("ctaLabel", "").takeIf { it.isNotBlank() && it != "null" }
@@ -682,9 +585,6 @@ class HouseAdManager(
                             cancelLabel = uiStrings?.optString("cancelBtn", "Cancel")?.takeIf { it.isNotBlank() } ?: "Cancel",
                             reportLabel = uiStrings?.optString("confirmReportBtn", "Report")?.takeIf { it.isNotBlank() } ?: "Report",
                             uiConfig = uiConfig,
-                            isKindergartenPeerPrompt = isKgPrompt,
-                            kgSetupStage = adObj.optString("kgSetupStage", "").takeIf { it.isNotBlank() && it != "null" }
-                                ?: json.optString("kgSetupStage", "").takeIf { it.isNotBlank() && it != "null" },
                             stepBadge = adObj.optString("stepBadge", "").takeIf { it.isNotBlank() && it != "null" }
                                 ?: json.optString("stepBadge", "").takeIf { it.isNotBlank() && it != "null" },
                             setupInstruction = setupInstr,
@@ -693,7 +593,6 @@ class HouseAdManager(
                             copyOnlyOnPress = adObj.optBoolean("copyOnlyOnPress", false) || json.optBoolean("copyOnlyOnPress", false),
                             copyBadgeLabel = clipLabel,
                             copiedToastText = clipToast,
-                            missingPeers = peersList
                         )
                     } else if (capReachedFlag || hideSlotFlag || fallbackType == "CLEAN_UI_HIDE" || fallbackType == "ADMOB_MEDIATION") {
                         _currentAd.value = HouseAd(
@@ -792,30 +691,6 @@ class HouseAdManager(
         }
     }
 
-    fun recordClickForPeer(peerAppId: String) {
-        val nonce = activeImpressionNonce ?: return
-        val ad = _currentAd.value ?: return
-        val cleanPeer = peerAppId.trim()
-        if (cleanPeer.isEmpty()) return
-        scope.launch {
-            try {
-                val body = JSONObject().apply {
-                    put("campaignId", ad.campaignId ?: cleanPeer)
-                    put("targetPeerAppId", cleanPeer)
-                    put("publisherApiKey", apiKey)
-                    put("nonce", nonce)
-                    put("packageName", hostPackageName)
-                }.toString()
-                AdomaticEndpointResolver.openRequest(
-                    customBase = customServerUrl,
-                    pathAndQuery = "/api/v1/ad/click",
-                    method = "POST",
-                    headers = commonHeaders(),
-                    jsonBody = body
-                ).responseCode
-            } catch (_: Exception) {}
-        }
-    }
 
     fun reportAd(adId: String) {
         val nonce = activeReportNonce ?: return
@@ -890,20 +765,6 @@ private fun resolveLockedAndroidStoreUri(
     try {
         val u = Uri.parse(rawStoreUrl.trim())
         val host = u.host?.lowercase() ?: ""
-        if (u.scheme == "https" && host == "groups.google.com" && (u.path == "/g/ad-o-matic-beta-testers" || u.path == "/g/ad-o-matic-beta-testers/")) {
-            return Uri.parse("https://groups.google.com/g/ad-o-matic-beta-testers")
-        }
-        if (u.scheme == "https" && (host == "ad-o-matic.com" || host == "www.ad-o-matic.com") &&
-            (u.path == "/play-console-setup" || u.path == "/google-group-setup")
-        ) {
-            return Uri.parse(u.toString())
-        }
-        if (u.scheme == "https" && host == "play.google.com" && (u.path == "/console" || u.path?.startsWith("/console/") == true)) {
-            return Uri.parse(u.toString())
-        }
-        if (u.scheme == "https" && host == "play.google.com" && u.path == "/apps/testing/$pkg") {
-            return Uri.parse("https://play.google.com/apps/testing/$pkg")
-        }
         if (u.scheme == "https" && host == "play.google.com" &&
             u.path == "/store/apps/details" && u.getQueryParameter("id")?.equals(pkg, ignoreCase = true) == true
         ) {
@@ -1086,7 +947,7 @@ private fun copyAdomaticText(context: Context, text: String, toastMessage: Strin
     if (clean.isEmpty()) return
     try {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Ad-o-matic Beta Group", clean))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Ad-o-matic", clean))
         Toast.makeText(context, toastMessage.ifBlank { clean }, Toast.LENGTH_SHORT).show()
     } catch (_: Exception) {}
 }
@@ -1103,8 +964,9 @@ fun HouseAdBanner(
     developerId: String? = null,
     crossPromoMode: String? = null,
     apiKey: String = "auto",
-    kindergarten: Boolean = true,
-    joinBetaPool: Boolean = true,
+    // Legacy arguments are ignored.
+    kindergarten: Boolean = false,
+    joinBetaPool: Boolean = false,
     continueTesting: Boolean = false,
     fallbackAdmobUnitId: String? = null,
     fallbackContent: (@Composable (admobUnitId: String?) -> Unit)? = null,
@@ -1117,7 +979,7 @@ fun HouseAdBanner(
     val rootView = LocalView.current
     val hasConfiguredFallback = fallbackContent != null || !fallbackAdmobUnitId.isNullOrBlank()
 
-    val manager = remember(apiKey, bannerText, bannerImageUrl, bannerSize, targetAudience, developerId, crossPromoMode, kindergarten, joinBetaPool, continueTesting, fallbackAdmobUnitId, hasConfiguredFallback) {
+    val manager = remember(apiKey, bannerText, bannerImageUrl, bannerSize, targetAudience, developerId, crossPromoMode, fallbackAdmobUnitId, hasConfiguredFallback) {
         HouseAdManager(
             context = appContext,
             apiKey = apiKey,
@@ -1129,9 +991,6 @@ fun HouseAdBanner(
             crossPromoMode = crossPromoMode,
             fallbackAdmobUnitId = fallbackAdmobUnitId,
             hasFallback = hasConfiguredFallback,
-            kindergarten = kindergarten,
-            joinBetaPool = joinBetaPool,
-            continueTesting = continueTesting
         )
     }
 
@@ -1143,15 +1002,6 @@ fun HouseAdBanner(
             delay(3500L)
             copiedRecently = false
         }
-    }
-    DisposableEffect(lifecycleOwner, ad.isKindergartenPeerPrompt) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && ad.isKindergartenPeerPrompt) {
-                manager.loadNextAd()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val inFallback = !ad.active || ad.fallbackType == "CLEAN_UI_HIDE" || (ad.fallbackType == "ADMOB_MEDIATION" && (ad.capReached || fallbackContent != null))
     var wasInFallback by remember { mutableStateOf(false) }
@@ -1285,11 +1135,9 @@ fun HouseAdBanner(
                 .border(1.dp, borderCol, RoundedCornerShape(10.dp)),
             verticalArrangement = if (isBoxSlot) Arrangement.SpaceBetween else Arrangement.Top
         ) {
-            val isCopyOnlyStage = ad.copyOnlyOnPress ||
-                ad.kgSetupStage == "ADD_PLAY_CONSOLE_GROUP" ||
-                ad.kgSetupStage == "BETA_ACCESS_UNREACHABLE"
+            val isCopyOnlyStage = ad.copyOnlyOnPress
             val handleCopyInBannerAction = {
-                val clip = ad.copyToClipboard?.trim().orEmpty().ifEmpty { "ad-o-matic-beta-testers@googlegroups.com" }
+                val clip = ad.copyToClipboard?.trim().orEmpty().ifEmpty { "" }
                 copyAdomaticText(context, clip, ad.copiedToastText)
                 copiedRecently = true
                 if (isCopyOnlyStage && !ad.isErrorBanner) {
@@ -1308,21 +1156,6 @@ fun HouseAdBanner(
                                 copyAdomaticText(context, clip, ad.copiedToastText)
                                 copiedRecently = true
                             }
-                            val firstPeer = ad.missingPeers.firstOrNull()
-                            if (ad.isKindergartenPeerPrompt && firstPeer != null) {
-                                val safePeerUri = resolveLockedAndroidStoreUri(
-                                    firstPeer.appId,
-                                    firstPeer.url.ifBlank { firstPeer.storeUrl }
-                                )
-                                if (safePeerUri != null) {
-                                    manager.recordClickForPeer(firstPeer.appId)
-                                    try {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, safePeerUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    } catch (_: Exception) {}
-                                }
-                            } else {
                                 val safeStoreUri = resolveLockedAndroidStoreUri(ad.appId, ad.storeUrl, ad.isErrorBanner, ad.appClass, ad.approvedWebDomain)
                                 if (safeStoreUri != null) {
                                     if (!ad.isErrorBanner) manager.recordClick()
@@ -1332,7 +1165,6 @@ fun HouseAdBanner(
                                         )
                                     } catch (_: Exception) {}
                                 }
-                            }
                         }
                     }
             ) {
@@ -1372,7 +1204,7 @@ fun HouseAdBanner(
                                 contentScale = resolvedScale
                             )
                         }
-                        if (customBannerBitmap == null || target.isKindergartenPeerPrompt || target.isErrorBanner) {
+                        if (customBannerBitmap == null || target.isErrorBanner) {
                             if (targetBox) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1526,7 +1358,7 @@ fun HouseAdBanner(
                                 }
                             }
                         }
-                        if (stepItems.isNotEmpty() || !target.copyToClipboard.isNullOrBlank() || target.missingPeers.isNotEmpty()) {
+                        if (stepItems.isNotEmpty() || !target.copyToClipboard.isNullOrBlank()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1608,63 +1440,6 @@ fun HouseAdBanner(
                                                     color = Color.White,
                                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                                 )
-                                            }
-                                        }
-                                    }
-                                }
-                                if (target.missingPeers.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        target.missingPeers.take(4).forEach { peer ->
-                                            val peerTitle = peer.title.ifBlank { peer.appId }
-                                            Surface(
-                                                color = ctaBg.copy(alpha = 0.14f),
-                                                shape = RoundedCornerShape(6.dp),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .border(0.6.dp, ctaBg.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                                                    .clickable {
-                                                        val safePeerUri = resolveLockedAndroidStoreUri(
-                                                            peer.appId,
-                                                            peer.url.ifBlank { peer.storeUrl }
-                                                        )
-                                                        if (safePeerUri != null) {
-                                                            val clip = target.copyToClipboard?.trim().orEmpty()
-                                                            if (clip.isNotEmpty()) {
-                                                                copyAdomaticText(context, clip, target.copiedToastText)
-                                                                copiedRecently = true
-                                                            }
-                                                            manager.recordClickForPeer(peer.appId)
-                                                            try {
-                                                                context.startActivity(
-                                                                    Intent(Intent.ACTION_VIEW, safePeerUri)
-                                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                                )
-                                                            } catch (_: Exception) {}
-                                                        }
-                                                    }
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Text(
-                                                        text = peerTitle,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = inkPrimary,
-                                                        lineHeight = 13.sp,
-                                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
-                                                    )
-                                                    Text(
-                                                        text = target.installCta,
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = ctaBg
-                                                    )
-                                                }
                                             }
                                         }
                                     }

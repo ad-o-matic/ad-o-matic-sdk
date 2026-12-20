@@ -227,31 +227,6 @@
         return '';
     }
 
-    function copyToClipboardWithFallback(rawText) {
-        const clean = String(rawText || '').trim();
-        if (!clean) return false;
-        try {
-            if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(clean).catch(() => {});
-            }
-        } catch (_) {}
-        try {
-            if (typeof document !== 'undefined' && document.body) {
-                const ta = document.createElement('textarea');
-                ta.value = clean;
-                ta.setAttribute('readonly', '');
-                ta.style.position = 'fixed';
-                ta.style.top = '-9999px';
-                ta.style.opacity = '0';
-                document.body.appendChild(ta);
-                ta.select();
-                document.execCommand('copy');
-                document.body.removeChild(ta);
-            }
-        } catch (_) {}
-        return true;
-    }
-
     function resolveLockedStoreUrl(ad) {
         if (!ad || typeof ad !== 'object') return '';
         const pkg = String(ad.appId || '').trim();
@@ -298,19 +273,7 @@
             if (u.protocol === 'https:' && host === 'apps.apple.com' && /^\/([a-z]{2}\/)?app\/([a-z0-9-]+\/)?(id\d{6,15}|[a-zA-Z0-9._-]+)\/?$/i.test(u.pathname)) {
                 return `https://apps.apple.com${u.pathname.replace(/\/+$/, '')}`;
             }
-            if (u.protocol === 'https:' && host === 'groups.google.com' && /^\/g\/ad-o-matic-beta-testers\/?$/i.test(u.pathname)) {
-                return 'https://groups.google.com/g/ad-o-matic-beta-testers';
-            }
-            if (u.protocol === 'https:' && (host === 'page-o-matic.com' || host === 'www.page-o-matic.com' || host === 'ad-o-matic.com' || host === 'www.ad-o-matic.com') && (u.pathname === '/play-console-setup' || u.pathname === '/google-group-setup')) {
-                return u.toString();
-            }
-            if (u.protocol === 'https:' && host === 'play.google.com' && (u.pathname === '/console' || u.pathname.startsWith('/console/'))) {
-                return u.toString();
-            }
             if (u.protocol === 'https:' && host === 'play.google.com' && /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_-]+)+$/.test(pkg)) {
-                if (u.pathname === `/apps/testing/${pkg}`) {
-                    return `https://play.google.com/apps/testing/${encodeURIComponent(pkg)}`;
-                }
                 const idParam = String(u.searchParams.get('id') || '').trim();
                 if (u.pathname === '/store/apps/details' && idParam.toLowerCase() === pkg.toLowerCase()) {
                     const ref = u.searchParams.get('referrer');
@@ -363,10 +326,6 @@
         const attrHasFallback = scriptTag ? String(scriptTag.getAttribute('data-has-fallback') || '').trim().toLowerCase() : '';
         const rawDebugAttr = scriptTag ? String(scriptTag.getAttribute('data-debug') || scriptTag.getAttribute('data-is-debug-mode') || '').trim().toLowerCase() : '';
         widgetDebugMode = rawDebugAttr === 'true' || rawDebugAttr === '1';
-        const rawKgAttr = scriptTag ? String(scriptTag.getAttribute('data-kindergarten') ?? scriptTag.getAttribute('data-join-beta-pool') ?? '').trim().toLowerCase() : '';
-        const kgEnabled = !(rawKgAttr === '0' || rawKgAttr === 'false' || rawKgAttr === 'off' || rawKgAttr === 'no');
-        const rawContinueTestingAttr = scriptTag ? String(scriptTag.getAttribute('data-continue-testing') || '').trim().toLowerCase() : '';
-        const continueTestingEnabled = rawContinueTestingAttr === '1' || rawContinueTestingAttr === 'true';
         const rawInhouseAttr = scriptTag ? String(scriptTag.getAttribute('data-inhouse') || '').trim().toLowerCase() : '';
         const isInhouseWidget = rawInhouseAttr === '1' || rawInhouseAttr === 'true' || rawApiKey.startsWith('aom_inhouse_');
         const isWebSiteWidget = (rawApiKey.startsWith('pom_web_') || rawApiKey.startsWith('aom_web_')) || String((scriptTag && scriptTag.getAttribute('data-website')) || '').trim() === '1';
@@ -429,7 +388,6 @@
         const debugQueryParam = widgetDebugMode ? '&debug=1' : '';
         const devQueryParam = developerId ? `&developerId=${encodeURIComponent(developerId)}` : '';
         const audQueryParam = targetAudience ? `&targetAudience=${encodeURIComponent(targetAudience)}` : '';
-        const kgQueryParam = `&kindergarten=${(kgEnabled && !isInhouseWidget && !isWebSiteWidget) ? '1' : '0'}${continueTestingEnabled ? '&continueTesting=1' : ''}`;
         const inhouseQueryParam = isInhouseWidget ? '&inhouse=1' : '';
         let recheckTimer = null;
         let rotateTimer = null;
@@ -507,9 +465,7 @@
             const modeQueryParam = crossPromoMode ? `&crossPromoMode=${encodeURIComponent(crossPromoMode)}` : '';
             const excludeQueryParam = lastRenderedCampaignId ? `&excludeCampaignId=${encodeURIComponent(lastRenderedCampaignId)}` : '';
             const pageLangQueryParam = pageLangAttr ? `&pageLang=${encodeURIComponent(pageLangAttr)}` : '';
-            fetchAdomatic(`/api/v1/ad/request?apiKey=${encodeURIComponent(apiKey)}&packageName=${encodeURIComponent(packageName)}&appTitle=${encodeURIComponent(appTitle)}&appDescription=${encodeURIComponent(appDescription)}&buildBannerText=${encodeURIComponent(buildBannerText)}&buildBannerImage=${encodeURIComponent(buildBannerImage)}&appIcon=${encodeURIComponent(appIconUrl)}&bannerSize=${encodeURIComponent(bannerSize)}&platform=${encodeURIComponent(detectedPlatform)}&tz=${encodeURIComponent(coarseTz)}&lang=${encodeURIComponent(coarseLang)}${pageLangQueryParam}${devQueryParam}${modeQueryParam}${audQueryParam}${debugQueryParam}${kgQueryParam}&network=pageomatic${inhouseQueryParam}${excludeQueryParam}${fallbackQueryParam}${fallbackUnitQueryParam}`, {
-                headers: Object.assign({ 'Origin': window.location.origin }, targetAudience ? { 'X-Target-Audience': targetAudience } : {})
-            })
+            fetchAdomatic(`/api/v1/ad/request?apiKey=${encodeURIComponent(apiKey)}&packageName=${encodeURIComponent(packageName)}&appTitle=${encodeURIComponent(appTitle)}&appDescription=${encodeURIComponent(appDescription)}&buildBannerText=${encodeURIComponent(buildBannerText)}&buildBannerImage=${encodeURIComponent(buildBannerImage)}&appIcon=${encodeURIComponent(appIconUrl)}&bannerSize=${encodeURIComponent(bannerSize)}&platform=${encodeURIComponent(detectedPlatform)}&tz=${encodeURIComponent(coarseTz)}&lang=${encodeURIComponent(coarseLang)}${pageLangQueryParam}${devQueryParam}${modeQueryParam}${audQueryParam}${debugQueryParam}&network=pageomatic${inhouseQueryParam}${excludeQueryParam}${fallbackQueryParam}${fallbackUnitQueryParam}`)
             .then(async res => {
                 const json = await res.json().catch(() => null);
                 return { status: res.status, data: json };
@@ -584,13 +540,6 @@
                         bannerTheme: (preferredTheme === 'dark' && (!data.ad.bannerTheme || data.ad.bannerTheme === 'modern_clean')) ? 'modern_dark' : data.ad.bannerTheme,
                         inhouseBanner: Boolean(isInhouseWidget || data.ad.inhouseBanner),
                         inhousePromoKey: data.ad.inhousePromoKey || null,
-                        copyToClipboard: data.ad.copyToClipboard || data.copyToClipboard || data.ad.clipboardText || null,
-                        copyOnlyOnPress: Boolean(data.ad.copyOnlyOnPress || data.copyOnlyOnPress),
-                        kgSetupStage: data.ad.kgSetupStage || data.kgSetupStage || null,
-                        copyBadgeLabel: data.ad.copyBadgeLabel || data.copyBadgeLabel || wI18n.copyGroupBtn || 'Copy group',
-                        copiedToastText: data.ad.copiedToastText || data.copiedToastText || wI18n.copiedToast || 'Copied to clipboard',
-                        missingPeers: Array.isArray(data.ad.missingPeers) ? data.ad.missingPeers : (Array.isArray(data.missingPeers) ? data.missingPeers : []),
-                        isKindergartenPeerPrompt: Boolean(data.ad.isKindergartenPeerPrompt || data.kindergartenPeerPrompt)
                     });
                     lastRenderedCampaignId = String(normalizedAd.campaignId || '');
                     targetContainer.setAttribute('data-aom-hydrated', '1');
@@ -1043,7 +992,7 @@
 
             card.appendChild(mediaWrap);
         }
-        if (!safeCustomBanner || ad.isKindergartenPeerPrompt || ad.isErrorBanner) {
+        if (!safeCustomBanner || ad.isErrorBanner) {
             if (!safeCustomBanner) {
                 if (ad.isErrorBanner) {
                     card.style.borderColor = 'rgba(220, 38, 38, 0.55)';
@@ -1062,57 +1011,15 @@
             }
 
             // Native Smart App Banner Body: Squircle App Icon + Title + AD/Step Pill + Value Prop + Pill CTA
-            const isCopyOnlyStage = Boolean(
-                ad.copyOnlyOnPress ||
-                ad.kgSetupStage === 'ADD_PLAY_CONSOLE_GROUP' ||
-                ad.kgSetupStage === 'BETA_ACCESS_UNREACHABLE'
-            );
-            const copiedShortLabel = '✓ ' + String(ad.copiedToastText || 'Copied').split(':')[0].split(' ')[0];
-            let ctaBtnElRef = null;
-            let copyBtnElRef = null;
-            let badgeSpanRef = null;
-            function applyInBannerCopiedUi(clipTextVal, ev) {
-                copyToClipboardWithFallback(clipTextVal);
-                if (badgeSpanRef) badgeSpanRef.textContent = copiedShortLabel;
-                if (copyBtnElRef) copyBtnElRef.classList.add('adomatic-copy-chip-ok');
-                if (isCopyOnlyStage && ctaBtnElRef) {
-                    ctaBtnElRef.textContent = copiedShortLabel;
-                    ctaBtnElRef.style.background = '#059669';
-                }
-                if (isCopyOnlyStage && ev) {
-                    handleAdClick(reportTargetId, safeStoreUrl, apiKey, ev, ad.appId, true, clipTextVal, true, 3200);
-                } else {
-                    setTimeout(() => {
-                        if (badgeSpanRef) badgeSpanRef.textContent = ad.copyBadgeLabel || 'Copy group';
-                        if (copyBtnElRef) copyBtnElRef.classList.remove('adomatic-copy-chip-ok');
-                    }, 3500);
-                }
-            }
-
             const bodyDiv = document.createElement('div');
             bodyDiv.className = 'adomatic-body';
             bodyDiv.addEventListener('click', (ev) => {
                 if (!ev || ev.isTrusted !== true) return;
-                if (isCopyOnlyStage) {
-                    applyInBannerCopiedUi(ad.copyToClipboard || 'ad-o-matic-beta-testers@googlegroups.com', ev);
-                    return;
-                }
-                if (ad.copyToClipboard) {
-                    copyToClipboardWithFallback(ad.copyToClipboard);
-                }
-                const firstPeer = Array.isArray(ad.missingPeers) && ad.missingPeers.length > 0 ? ad.missingPeers[0] : null;
-                if (ad.isKindergartenPeerPrompt && firstPeer) {
-                    const peerSafe = resolveLockedStoreUrl({ appId: firstPeer.appId, storeUrl: firstPeer.url || firstPeer.storeUrl });
-                    if (peerSafe) {
-                        handleAdClick(ad.campaignId || firstPeer.appId, peerSafe, apiKey, ev, firstPeer.appId, true, ad.copyToClipboard);
-                        return;
-                    }
-                }
                 if (ad.isErrorBanner) {
                     if (safeStoreUrl) window.open(safeStoreUrl, '_blank', 'noopener,noreferrer');
                     return;
                 }
-                handleAdClick(reportTargetId, safeStoreUrl, apiKey, ev, ad.appId, Boolean(ad.isKindergartenPeerPrompt), ad.copyToClipboard);
+                handleAdClick(reportTargetId, safeStoreUrl, apiKey, ev, ad.appId);
             });
 
             const genesisTileCrownSvg = '<svg viewBox="0 0 16 14" style="shape-rendering:geometricPrecision;width:24px;height:21px;display:block;" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="genesisGoldTile" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#FDE047"/><stop offset="55%" stop-color="#F59E0B"/><stop offset="100%" stop-color="#D97706"/></linearGradient></defs><path d="M1.5 3.4 L2.9 9.5 L13.1 9.5 L14.5 3.4 L10.7 7.0 L8 1.6 L5.3 7.0 Z" fill="url(#genesisGoldTile)" stroke="#92400E" stroke-width="0.6" stroke-linejoin="miter"/><rect x="2.9" y="11.0" width="10.2" height="1.9" rx="0.5" fill="url(#genesisGoldTile)" stroke="#92400E" stroke-width="0.6"/></svg>';
@@ -1226,93 +1133,33 @@
             } else if (!ad.isErrorBanner && themeOv && themeOv.ctaBg) {
                 ctaBtn.style.background = themeOv.ctaBg;
             }
-            ctaBtnElRef = ctaBtn;
             bodyDiv.appendChild(ctaBtn);
 
             card.appendChild(bodyDiv);
         }
 
-        const kgPeers = Array.isArray(ad.missingPeers) ? ad.missingPeers.filter(p => p && p.appId) : [];
         const stepLines = Array.isArray(ad.setupSteps) && ad.setupSteps.length > 0
             ? ad.setupSteps.map(s => String(s || '').trim()).filter(Boolean)
             : ((ad.setupInstruction && String(ad.setupInstruction).trim())
                 ? String(ad.setupInstruction).trim().split('\n').map(s => s.trim()).filter(Boolean)
                 : []);
-        if (stepLines.length > 0 || (ad.copyToClipboard && String(ad.copyToClipboard).trim()) || kgPeers.length > 0) {
-            const kgBox = document.createElement('div');
-            kgBox.className = ad.isErrorBanner ? 'adomatic-kg-box adomatic-kg-box-err' : 'adomatic-kg-box';
+        if (stepLines.length > 0) {
+            const setupBox = document.createElement('div');
+            setupBox.className = ad.isErrorBanner ? 'adomatic-setup-box adomatic-setup-box-err' : 'adomatic-setup-box';
             stepLines.forEach((line, idx) => {
                 const rowEl = document.createElement('div');
-                rowEl.className = 'adomatic-kg-step-row';
+                rowEl.className = 'adomatic-setup-step-row';
                 const numEl = document.createElement('span');
-                numEl.className = ad.isErrorBanner ? 'adomatic-kg-step-num adomatic-kg-step-num-err' : 'adomatic-kg-step-num';
+                numEl.className = ad.isErrorBanner ? 'adomatic-setup-step-num adomatic-setup-step-num-err' : 'adomatic-setup-step-num';
                 numEl.textContent = String(idx + 1);
                 const txtEl = document.createElement('span');
-                txtEl.className = 'adomatic-kg-instr';
+                txtEl.className = 'adomatic-setup-instr';
                 txtEl.textContent = line.replace(/^\d+\.\s*/, '');
                 rowEl.appendChild(numEl);
                 rowEl.appendChild(txtEl);
-                kgBox.appendChild(rowEl);
+                setupBox.appendChild(rowEl);
             });
-            if (ad.copyToClipboard && String(ad.copyToClipboard).trim()) {
-                const clipStr = String(ad.copyToClipboard).trim();
-                const copyBtn = document.createElement('button');
-                copyBtn.type = 'button';
-                copyBtn.className = 'adomatic-copy-chip';
-                const emailSpan = document.createElement('span');
-                emailSpan.className = 'adomatic-copy-email';
-                emailSpan.textContent = clipStr;
-                const badgeSpan = document.createElement('span');
-                badgeSpan.className = 'adomatic-copy-badge';
-                badgeSpan.textContent = ad.copyBadgeLabel || 'Copy group';
-                copyBtn.appendChild(emailSpan);
-                copyBtn.appendChild(badgeSpan);
-                copyBtnElRef = copyBtn;
-                badgeSpanRef = badgeSpan;
-                copyBtn.addEventListener('click', (ev) => {
-                    ev.stopPropagation();
-                    if (typeof applyInBannerCopiedUi === 'function') {
-                        applyInBannerCopiedUi(clipStr, ev);
-                    } else {
-                        copyToClipboardWithFallback(clipStr);
-                        badgeSpan.textContent = '✓';
-                        copyBtn.classList.add('adomatic-copy-chip-ok');
-                    }
-                });
-                kgBox.appendChild(copyBtn);
-            }
-            if (kgPeers.length > 0) {
-                const peersWrap = document.createElement('div');
-                peersWrap.className = 'adomatic-kg-peers';
-                kgPeers.slice(0, 4).forEach((peer) => {
-                    const peerSafeUrl = resolveLockedStoreUrl({
-                        appId: peer.appId,
-                        storeUrl: peer.url || peer.storeUrl || ''
-                    });
-                    if (!peerSafeUrl) return;
-                    const chipBtn = document.createElement('button');
-                    chipBtn.type = 'button';
-                    chipBtn.className = 'adomatic-kg-chip';
-                    const titleEl = document.createElement('span');
-                    titleEl.className = 'adomatic-kg-chip-title';
-                    titleEl.textContent = peer.title || peer.appId;
-                    const ctaEl = document.createElement('span');
-                    ctaEl.className = 'adomatic-kg-chip-cta';
-                    ctaEl.textContent = wI18n.installCta || 'Install';
-                    chipBtn.appendChild(titleEl);
-                    chipBtn.appendChild(ctaEl);
-                    chipBtn.addEventListener('click', (ev) => {
-                        if (!ev || ev.isTrusted !== true) return;
-                        ev.stopPropagation();
-                        handleAdClick(ad.campaignId || peer.appId, peerSafeUrl, apiKey, ev, peer.appId, true, ad.copyToClipboard);
-                    });
-                    peersWrap.appendChild(chipBtn);
-                });
-                if (peersWrap.childNodes.length > 0) {
-                    kgBox.appendChild(peersWrap);
-                }
-            }
-            card.appendChild(kgBox);
+            card.appendChild(setupBox);
         }
 
         if (uiCfg.footerVisible && uiCfg.showDivider) {
@@ -1577,13 +1424,9 @@
         }
     }
 
-    function handleAdClick(targetId, safeStoreUrl, apiKey, ev, targetPeerAppId, refreshKgAfter, copyTextOnClick, skipWindowOpen, delayRefreshMs) {
+    function handleAdClick(targetId, safeStoreUrl, apiKey, ev, targetPeerAppId) {
         if (!ev || ev.isTrusted !== true) return;
-        if (copyTextOnClick) {
-            copyToClipboardWithFallback(copyTextOnClick);
-        }
         const nonceToSend = activeImpressionNonce;
-        if (skipWindowOpen) activeImpressionNonce = null;
         if (nonceToSend) {
             fetchAdomatic('/api/v1/ad/click', {
                 method: 'POST',
@@ -1594,17 +1437,9 @@
                     publisherApiKey: apiKey,
                     nonce: nonceToSend
                 })
-            }).finally(() => {
-                if (refreshKgAfter) {
-                    if (delayRefreshMs > 0) {
-                        setTimeout(requestAndRenderAd, delayRefreshMs);
-                    } else {
-                        requestAndRenderAd();
-                    }
-                }
-            });
+            }).catch(() => {});
         }
-        if (!skipWindowOpen && safeStoreUrl) {
+        if (safeStoreUrl) {
             window.open(safeStoreUrl, '_blank', 'noopener,noreferrer');
         }
     }
@@ -2163,7 +1998,7 @@
             .adomatic-theme-modern_emerald .adomatic-powered-prefix { color: #3b7a67; }
             .adomatic-theme-modern_emerald .adomatic-powered-brand { color: #065f46; }
             .adomatic-theme-modern_emerald .adomatic-genesis-label { color: #065f46 !important; }
-            .adomatic-kg-box {
+            .adomatic-setup-box {
                 padding: 7px 10px 8px;
                 background: rgba(37, 99, 235, 0.06);
                 border-top: 1px solid rgba(37, 99, 235, 0.14);
@@ -2171,16 +2006,16 @@
                 flex-direction: column;
                 gap: 5px;
             }
-            .adomatic-kg-box-err {
+            .adomatic-setup-box-err {
                 background: rgba(220, 38, 38, 0.08);
                 border-top-color: rgba(220, 38, 38, 0.22);
             }
-            .adomatic-kg-step-row {
+            .adomatic-setup-step-row {
                 display: flex;
                 align-items: flex-start;
                 gap: 6px;
             }
-            .adomatic-kg-step-num {
+            .adomatic-setup-step-num {
                 width: 15px;
                 height: 15px;
                 border-radius: 999px;
@@ -2195,7 +2030,7 @@
                 flex-shrink: 0;
                 margin-top: 1px;
             }
-            .adomatic-kg-step-num-err {
+            .adomatic-setup-step-num-err {
                 background: rgba(220, 38, 38, 0.16);
                 border-color: rgba(220, 38, 38, 0.5);
                 color: #dc2626;
@@ -2213,93 +2048,15 @@
             .adomatic-cta-error {
                 background: #dc2626 !important;
             }
-            .adomatic-copy-chip {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                width: 100%;
-                gap: 6px;
-                padding: 5px 8px;
-                border-radius: 6px;
-                border: 1px solid rgba(37, 99, 235, 0.45);
-                background: rgba(37, 99, 235, 0.10);
-                color: inherit;
-                cursor: pointer;
-                font: inherit;
-            }
-            .adomatic-copy-chip-ok {
-                border-color: #059669 !important;
-                background: rgba(5, 150, 105, 0.14) !important;
-            }
-            .adomatic-copy-email {
-                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-                font-size: 9.5px;
-                font-weight: 600;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .adomatic-copy-badge {
-                background: #2563eb;
-                color: #ffffff;
-                border-radius: 4px;
-                font-size: 9px;
-                font-weight: 700;
-                padding: 2px 7px;
-                flex-shrink: 0;
-            }
-            .adomatic-copy-chip-ok .adomatic-copy-badge {
-                background: #059669;
-            }
-            .adomatic-kg-instr {
+            .adomatic-setup-instr {
                 font-size: 10px;
                 line-height: 1.3;
                 font-weight: 500;
                 color: inherit;
             }
-            .adomatic-kg-peers {
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-            }
-            .adomatic-kg-chip {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                width: 100%;
-                text-align: left;
-                padding: 4px 8px;
-                border-radius: 6px;
-                border: 1px solid rgba(37, 99, 235, 0.35);
-                background: rgba(37, 99, 235, 0.10);
-                color: inherit;
-                cursor: pointer;
-                font: inherit;
-            }
-            .adomatic-kg-chip-title {
-                font-size: 10px;
-                font-weight: 600;
-                white-space: normal;
-                overflow-wrap: break-word;
-                word-break: break-word;
-                margin-right: 8px;
-            }
-            .adomatic-kg-chip-cta {
-                font-size: 9.5px;
-                font-weight: 700;
-                color: #2563eb;
-                flex-shrink: 0;
-            }
-            .adomatic-theme-modern_dark .adomatic-kg-box {
+            .adomatic-theme-modern_dark .adomatic-setup-box {
                 background: rgba(37, 99, 235, 0.14);
                 border-top-color: rgba(96, 165, 250, 0.25);
-            }
-            .adomatic-theme-modern_dark .adomatic-kg-chip {
-                background: rgba(37, 99, 235, 0.22);
-                border-color: rgba(96, 165, 250, 0.45);
-            }
-            .adomatic-theme-modern_dark .adomatic-kg-chip-cta {
-                color: #60a5fa;
             }
         `;
         document.head.appendChild(style);

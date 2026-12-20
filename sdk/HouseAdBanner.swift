@@ -120,19 +120,6 @@ private func parseUiConfig(_ dict: [String: Any]?) -> AdomaticUiConfig {
     )
 }
 
-public struct AdomaticPeerItem: Equatable {
-    public var appId: String
-    public var title: String
-    public var url: String
-    public var storeUrl: String
-
-    public init(appId: String, title: String, url: String = "", storeUrl: String = "") {
-        self.appId = appId
-        self.title = title
-        self.url = url
-        self.storeUrl = storeUrl
-    }
-}
 
 public struct AdomaticBannerModel: Equatable {
     public var campaignId: String?
@@ -159,8 +146,6 @@ public struct AdomaticBannerModel: Equatable {
     public var recheckAfterSeconds: Int = 60
     public var isSelfPreview: Bool = false
     public var uiConfig: AdomaticUiConfig = AdomaticUiConfig()
-    public var isKindergartenPeerPrompt: Bool = false
-    public var kgSetupStage: String? = nil
     public var copyOnlyOnPress: Bool = false
     public var isErrorBanner: Bool = false
     public var errorCode: String? = nil
@@ -173,7 +158,6 @@ public struct AdomaticBannerModel: Equatable {
     public var copyToClipboard: String? = nil
     public var copyBadgeLabel: String = "Copy"
     public var copiedToastText: String = "Copied"
-    public var missingPeers: [AdomaticPeerItem] = []
 }
 
 private func normalizeBannerSizeParam(_ raw: String?) -> (size: String, type: String) {
@@ -261,9 +245,6 @@ final class AdomaticBannerViewModel: ObservableObject {
     let targetAudience: String
     let developerId: String?
     let crossPromoMode: String?
-    let kindergarten: Bool
-    let joinBetaPool: Bool
-    let continueTesting: Bool
     let bannerSizeParam: String
     let bannerTypeParam: String
     let fallbackAdmobUnitId: String?
@@ -280,8 +261,9 @@ final class AdomaticBannerViewModel: ObservableObject {
         targetAudience: String = "",
         developerId: String? = nil,
         crossPromoMode: String? = nil,
-        kindergarten: Bool = true,
-        joinBetaPool: Bool = true,
+        // Legacy source compatibility only. These flags have no effect.
+        kindergarten: Bool = false,
+        joinBetaPool: Bool = false,
         continueTesting: Bool = false,
         bannerSize: String = "320x50",
         fallbackAdmobUnitId: String? = nil,
@@ -293,9 +275,6 @@ final class AdomaticBannerViewModel: ObservableObject {
         self.targetAudience = targetAudience.trimmingCharacters(in: .whitespacesAndNewlines)
         self.developerId = developerId
         self.crossPromoMode = crossPromoMode?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.kindergarten = kindergarten
-        self.joinBetaPool = joinBetaPool
-        self.continueTesting = continueTesting
         let normSize = normalizeBannerSizeParam(bannerSize)
         self.bannerSizeParam = normSize.size
         self.bannerTypeParam = normSize.type
@@ -353,21 +332,15 @@ final class AdomaticBannerViewModel: ObservableObject {
         req.setValue(bundleId, forHTTPHeaderField: "X-App-Package")
         req.setValue(buildNumber, forHTTPHeaderField: "X-App-Version-Code")
         req.setValue(isDebugBuild ? "1" : "0", forHTTPHeaderField: "X-App-Debug-Build")
-        if !targetAudience.isEmpty {
-            req.setValue(targetAudience, forHTTPHeaderField: "X-Target-Audience")
-        }
-        if let dev = developerId, !dev.isEmpty {
-            req.setValue(dev, forHTTPHeaderField: "X-Developer-Id")
-        }
-        if let mode = crossPromoMode, !mode.isEmpty {
-            req.setValue(mode, forHTTPHeaderField: "X-Cross-Promo-Mode")
-        }
     }
 
     private func sendWithFailover(path: String, queryItems: [URLQueryItem]? = nil, method: String = "GET", jsonBody: [String: Any]? = nil) async -> (Int, Data?) {
         for base in candidateBases() {
             guard var comps = URLComponents(string: "\(base)\(path)") else { continue }
-            if let q = queryItems { comps.queryItems = q }
+            if let q = queryItems {
+                comps.queryItems = q
+                comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            }
             guard let url = comps.url else { continue }
             var req = URLRequest(url: url)
             req.httpMethod = method
@@ -401,11 +374,7 @@ final class AdomaticBannerViewModel: ObservableObject {
             URLQueryItem(name: "bannerSize", value: bannerSizeParam),
             URLQueryItem(name: "appVersionCode", value: buildNumber),
             URLQueryItem(name: "isDebugBuild", value: isDebugBuild ? "1" : "0"),
-            URLQueryItem(name: "kindergarten", value: (kindergarten && joinBetaPool) ? "1" : "0")
         ]
-        if continueTesting {
-            items.append(URLQueryItem(name: "continueTesting", value: "1"))
-        }
         if let cid = lastCampaignId, !cid.isEmpty {
             items.append(URLQueryItem(name: "excludeCampaignId", value: cid))
         }
@@ -429,6 +398,7 @@ final class AdomaticBannerViewModel: ObservableObject {
         }
 
         let (statusCode, rawData) = await sendWithFailover(path: "/api/v1/ad/request", queryItems: items)
+        guard !Task.isCancelled else { return }
         guard let data = rawData,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
 
@@ -500,7 +470,6 @@ final class AdomaticBannerViewModel: ObservableObject {
                     recheckAfterSeconds: recheckSec,
                     isSelfPreview: true,
                     uiConfig: uiConfig,
-                    isKindergartenPeerPrompt: false,
                     isErrorBanner: true,
                     errorCode: errCode,
                     bannerSize: (errAd?["bannerSize"] as? String) ?? (root["bannerSize"] as? String) ?? bannerSizeParam,
@@ -511,10 +480,9 @@ final class AdomaticBannerViewModel: ObservableObject {
                     setupSteps: rawSteps.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
                     copyToClipboard: (clipText?.isEmpty == false) ? clipText : nil,
                     copyBadgeLabel: (errAd?["copyBadgeLabel"] as? String) ?? (root["copyBadgeLabel"] as? String)
-                        ?? (uiStrings?["copyGroupBtn"] as? String) ?? "Copy",
+                        ?? (uiStrings?["copyBtn"] as? String) ?? "Copy",
                     copiedToastText: (errAd?["copiedToastText"] as? String) ?? (root["copiedToastText"] as? String)
-                        ?? (uiStrings?["copiedToast"] as? String) ?? "Copied",
-                    missingPeers: []
+                        ?? (uiStrings?["copiedToast"] as? String) ?? "Copied"
                 )
             } else {
                 self.ad.active = false
@@ -570,26 +538,12 @@ final class AdomaticBannerViewModel: ObservableObject {
         let rawCtaLabel = ((adObj["ctaLabel"] as? String) ?? (root["ctaLabel"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawClip = ((adObj["copyToClipboard"] as? String) ?? (root["copyToClipboard"] as? String) ?? (root["clipboardText"] as? String))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawKgStage = ((adObj["kgSetupStage"] as? String) ?? (root["kgSetupStage"] as? String))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let rawCopyOnlyOnPress = (adObj["copyOnlyOnPress"] as? Bool) ?? (root["copyOnlyOnPress"] as? Bool) ?? false
-        let rawCopyBtn = ((adObj["copyBadgeLabel"] as? String) ?? (root["copyBadgeLabel"] as? String) ?? (uiStrings?["copyGroupBtn"] as? String))?
+        let rawCopyBtn = ((adObj["copyBadgeLabel"] as? String) ?? (root["copyBadgeLabel"] as? String) ?? (uiStrings?["copyBtn"] as? String))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let rawCopiedToast = ((adObj["copiedToastText"] as? String) ?? (root["copiedToastText"] as? String) ?? (uiStrings?["copiedToast"] as? String))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawPeers = (adObj["missingPeers"] as? [[String: Any]]) ?? (root["missingPeers"] as? [[String: Any]]) ?? []
-        let parsedPeers: [AdomaticPeerItem] = rawPeers.compactMap { item in
-            guard let pid = (item["appId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !pid.isEmpty else {
-                return nil
-            }
-            return AdomaticPeerItem(
-                appId: pid,
-                title: (item["title"] as? String) ?? pid,
-                url: (item["url"] as? String) ?? "",
-                storeUrl: (item["storeUrl"] as? String) ?? ""
-            )
-        }
-        let isKgPrompt = ((adObj["isKindergartenPeerPrompt"] as? Bool) ?? (root["kindergartenPeerPrompt"] as? Bool) ?? false) || !parsedPeers.isEmpty
 
         self.ad = AdomaticBannerModel(
             campaignId: cid,
@@ -618,8 +572,6 @@ final class AdomaticBannerViewModel: ObservableObject {
             recheckAfterSeconds: recheckSec,
             isSelfPreview: isPreview,
             uiConfig: uiConfig,
-            isKindergartenPeerPrompt: isKgPrompt,
-            kgSetupStage: (rawKgStage?.isEmpty == false) ? rawKgStage : nil,
             copyOnlyOnPress: rawCopyOnlyOnPress,
             isErrorBanner: (adObj["isErrorBanner"] as? Bool) ?? false,
             errorCode: (adObj["errorCode"] as? String),
@@ -631,8 +583,7 @@ final class AdomaticBannerViewModel: ObservableObject {
             setupSteps: cleanSteps,
             copyToClipboard: (rawClip?.isEmpty == false) ? rawClip : nil,
             copyBadgeLabel: (rawCopyBtn?.isEmpty == false) ? (rawCopyBtn ?? "Copy") : "Copy",
-            copiedToastText: (rawCopiedToast?.isEmpty == false) ? (rawCopiedToast ?? "Copied") : "Copied",
-            missingPeers: parsedPeers
+            copiedToastText: (rawCopiedToast?.isEmpty == false) ? (rawCopiedToast ?? "Copied") : "Copied"
         )
         let nowInFallback = (fallbackType == "ADMOB_MEDIATION" && hasFallback)
         notifyFallbackTransition(nowInFallback, self.ad.admobUnitId)
@@ -650,19 +601,18 @@ final class AdomaticBannerViewModel: ObservableObject {
         )
     }
 
-    func verifyImpression() async {
-        guard let n = nonce else { return }
+    func verifyImpression(duration: Double, size: CGSize, ratio: CGFloat) async {
+        guard let n = nonce, !Task.isCancelled else { return }
         nonce = nil
-        let isBox = bannerTypeParam == "BOX"
         let payload: [String: Any] = [
             "apiKey": "auto",
             "nonce": n,
-            "viewDurationSeconds": 2.2,
+            "viewDurationSeconds": duration,
             "bannerSize": bannerSizeParam,
             "packageName": bundleId,
-            "renderedWidthDp": isBox ? 300 : 320,
-            "renderedHeightDp": isBox ? 250 : 58,
-            "visibleRatio": 1.0
+            "renderedWidthDp": size.width,
+            "renderedHeightDp": size.height,
+            "visibleRatio": ratio
         ]
         _ = await sendWithFailover(path: "/api/v1/ad/verify", method: "POST", jsonBody: payload)
     }
@@ -747,13 +697,6 @@ private func resolveLockedIosAppStoreURL(
             }
             return URL(string: "https://\(cleanDom)/")
         }
-    }
-    if let comps = URLComponents(string: trimmed),
-       comps.scheme?.lowercased() == "https",
-       let host = comps.host?.lowercased(),
-       (host == "ad-o-matic.com" || host == "www.ad-o-matic.com"),
-       (comps.path == "/play-console-setup" || comps.path == "/google-group-setup") {
-        return comps.url
     }
     guard let comps = URLComponents(string: trimmed),
           comps.scheme?.lowercased() == "https",
@@ -957,6 +900,8 @@ private func resolveThemePalette(theme: String, systemDark: Bool, uiConfig: Adom
 }
 
 public struct HouseAdBanner<FallbackContent: View>: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var bannerFrame: CGRect = .zero
     @StateObject private var vm: AdomaticBannerViewModel
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
@@ -978,9 +923,6 @@ public struct HouseAdBanner<FallbackContent: View>: View {
         targetAudience: String,
         developerId: String?,
         crossPromoMode: String?,
-        kindergarten: Bool,
-        joinBetaPool: Bool,
-        continueTesting: Bool,
         bannerSize: String,
         fallbackAdmobUnitId: String?,
         onFallbackStateChanged: ((Bool, String?) -> Void)?,
@@ -999,9 +941,6 @@ public struct HouseAdBanner<FallbackContent: View>: View {
             targetAudience: targetAudience,
             developerId: developerId,
             crossPromoMode: crossPromoMode,
-            kindergarten: kindergarten,
-            joinBetaPool: joinBetaPool,
-            continueTesting: continueTesting,
             bannerSize: bannerSize,
             fallbackAdmobUnitId: fallbackAdmobUnitId,
             hasFallback: (resolvedFallbackContent != nil) || !cleanId.isEmpty,
@@ -1018,8 +957,9 @@ public struct HouseAdBanner<FallbackContent: View>: View {
         targetAudience: String = "",
         developerId: String? = nil,
         crossPromoMode: String? = nil,
-        kindergarten: Bool = true,
-        joinBetaPool: Bool = true,
+        // Legacy source compatibility only. These flags have no effect.
+        kindergarten: Bool = false,
+        joinBetaPool: Bool = false,
         continueTesting: Bool = false,
         bannerSize: String = "320x50",
         fallbackAdmobUnitId: String? = nil,
@@ -1035,9 +975,6 @@ public struct HouseAdBanner<FallbackContent: View>: View {
             targetAudience: targetAudience,
             developerId: developerId,
             crossPromoMode: crossPromoMode,
-            kindergarten: kindergarten,
-            joinBetaPool: joinBetaPool,
-            continueTesting: continueTesting,
             bannerSize: bannerSize,
             fallbackAdmobUnitId: fallbackAdmobUnitId,
             onFallbackStateChanged: onFallbackStateChanged,
@@ -1050,9 +987,7 @@ public struct HouseAdBanner<FallbackContent: View>: View {
     }
 
     private var isCopyOnlyStage: Bool {
-        vm.ad.copyOnlyOnPress ||
-        vm.ad.kgSetupStage == "ADD_PLAY_CONSOLE_GROUP" ||
-        vm.ad.kgSetupStage == "BETA_ACCESS_UNREACHABLE"
+        vm.ad.copyOnlyOnPress
     }
 
     private func triggerClipboardCopyIfAvailable() {
@@ -1234,7 +1169,7 @@ public struct HouseAdBanner<FallbackContent: View>: View {
                             }
                         }
 
-                        if let customStr = vm.ad.customBannerUrl, let customURL = URL(string: customStr), customStr.hasPrefix("https") && !isErr && !vm.ad.isKindergartenPeerPrompt {
+                        if let customStr = vm.ad.customBannerUrl, let customURL = URL(string: customStr), customStr.hasPrefix("https") && !isErr {
                             AsyncImage(url: customURL) { img in
                                 img.resizable().scaledToFill()
                             } placeholder: {
@@ -1332,7 +1267,7 @@ public struct HouseAdBanner<FallbackContent: View>: View {
                                 .background(surfaceBg)
                                 .clipped()
                             }
-                            if (vm.ad.customBannerUrl ?? "").isEmpty || !(vm.ad.customBannerUrl ?? "").hasPrefix("https") || vm.ad.isKindergartenPeerPrompt || isErr {
+                            if (vm.ad.customBannerUrl ?? "").isEmpty || !(vm.ad.customBannerUrl ?? "").hasPrefix("https") || isErr {
                                 HStack(alignment: .center, spacing: 10) {
                                     if let iconURL = URL(string: vm.ad.iconUrl), vm.ad.iconUrl.hasPrefix("https") && !isErr {
                                         AsyncImage(url: iconURL) { img in
@@ -1439,7 +1374,7 @@ public struct HouseAdBanner<FallbackContent: View>: View {
                     }
                 }
 
-                if !isBoxMode && (!vm.ad.setupSteps.isEmpty || (vm.ad.copyToClipboard?.isEmpty == false) || (vm.ad.setupInstruction?.isEmpty == false) || !vm.ad.missingPeers.isEmpty) {
+                if !isBoxMode && (!vm.ad.setupSteps.isEmpty || (vm.ad.copyToClipboard?.isEmpty == false) || (vm.ad.setupInstruction?.isEmpty == false)) {
                     VStack(alignment: .leading, spacing: 5) {
                         if !vm.ad.setupSteps.isEmpty {
                             setupStepsView(steps: vm.ad.setupSteps, ctaColor: ctaBg, inkPrimary: inkPrimary, compact: true)
@@ -1450,35 +1385,6 @@ public struct HouseAdBanner<FallbackContent: View>: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         copyChipView(ctaColor: ctaBg, inkPrimary: inkPrimary)
-                        ForEach(Array(vm.ad.missingPeers.prefix(4).enumerated()), id: \.offset) { _, peer in
-                            if let peerTarget = resolveLockedIosAppStoreURL(adAppId: peer.appId, rawStoreUrl: peer.url.isEmpty ? peer.storeUrl : peer.url) {
-                                Button {
-                                    vm.recordClick()
-                                    if useStoreOverlay {
-                                        presentIosStoreOverlay(for: peerTarget) { fallbackUrl in openURL(fallbackUrl) }
-                                    } else {
-                                        openURL(peerTarget)
-                                    }
-                                } label: {
-                                    HStack {
-                                        Text(peer.title.isEmpty ? peer.appId : peer.title)
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundColor(inkPrimary)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        Spacer()
-                                        Text(vm.ad.installCta)
-                                            .font(.system(size: 9.5, weight: .bold))
-                                            .foregroundColor(ctaBg)
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 5)
-                                    .background(ctaBg.opacity(0.12))
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(ctaBg.opacity(0.45), lineWidth: 0.7))
-                                    .cornerRadius(6)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
@@ -1507,24 +1413,51 @@ public struct HouseAdBanner<FallbackContent: View>: View {
             }
             }
         }
-        #if canImport(StoreKit) && os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            Task { await vm.fetchAd() }
-        }
-        #endif
-        .task {
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { bannerFrame = geo.frame(in: .global) }
+                    .onChange(of: geo.frame(in: .global)) { bannerFrame = $0 }
+            }
+        )
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
             while !Task.isCancelled {
                 await vm.fetchAd()
+                guard !Task.isCancelled else { return }
                 if isInFallback {
                     let secs = UInt64(min(max(vm.ad.recheckAfterSeconds, 15), 300))
                     try? await Task.sleep(nanoseconds: secs * 1_000_000_000)
-                } else {
-                    try? await Task.sleep(nanoseconds: 2_300_000_000)
-                    if Task.isCancelled { break }
-                    if !vm.ad.isErrorBanner {
-                        await vm.verifyImpression()
+                    continue
+                }
+                let started = ProcessInfo.processInfo.systemUptime
+                var visibleSince: Double?
+                var lastSample = started
+                var verified = false
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    guard !Task.isCancelled, scenePhase == .active else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if now - started >= 45 { break }
+                    if verified || vm.ad.isErrorBanner { continue }
+                    #if os(iOS)
+                    let frame = bannerFrame
+                    let clipped = frame.intersection(UIScreen.main.bounds)
+                    let ratio = clipped.isNull || frame.isEmpty ? 0 :
+                        (clipped.width * clipped.height) / (frame.width * frame.height)
+                    if now - lastSample > 0.75 { visibleSince = nil }
+                    lastSample = now
+                    guard frame.width >= 200, frame.height >= 36, ratio >= 0.5 else {
+                        visibleSince = nil
+                        continue
                     }
-                    try? await Task.sleep(nanoseconds: 42_700_000_000)
+                    let since = visibleSince ?? now
+                    visibleSince = since
+                    if now - since >= 2.1 {
+                        verified = true
+                        await vm.verifyImpression(duration: now - since, size: frame.size, ratio: ratio)
+                    }
+                    #endif
                 }
             }
         }
@@ -1593,8 +1526,9 @@ public extension HouseAdBanner where FallbackContent == EmptyView {
         targetAudience: String = "",
         developerId: String? = nil,
         crossPromoMode: String? = nil,
-        kindergarten: Bool = true,
-        joinBetaPool: Bool = true,
+        // Legacy source compatibility only. These flags have no effect.
+        kindergarten: Bool = false,
+        joinBetaPool: Bool = false,
         continueTesting: Bool = false,
         bannerSize: String = "320x50",
         fallbackAdmobUnitId: String? = nil,
@@ -1609,9 +1543,6 @@ public extension HouseAdBanner where FallbackContent == EmptyView {
             targetAudience: targetAudience,
             developerId: developerId,
             crossPromoMode: crossPromoMode,
-            kindergarten: kindergarten,
-            joinBetaPool: joinBetaPool,
-            continueTesting: continueTesting,
             bannerSize: bannerSize,
             fallbackAdmobUnitId: fallbackAdmobUnitId,
             onFallbackStateChanged: onFallbackStateChanged,
