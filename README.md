@@ -16,7 +16,7 @@
 - **Anti-Scam Immutable Store Link Lock:** Banner destination links **cannot** be customized or redirected to external websites, URL shorteners, or other apps. Every ad click is locked on both server and client SDKs to open **only** the advertised app's own official Google Play or Apple App Store download page.
 - **Free App Visibility in 1 Line (`HouseAdBanner`):** Install via [`pub.dev`](https://pub.dev/packages/adomatic_banner) (`flutter pub add adomatic_banner`), [`npm`](https://www.npmjs.com/package/adomatic-react-native) (`npm install adomatic-react-native`), SwiftPM, or drop a single zero-dependency source file for Android (Jetpack Compose), iOS (SwiftUI), Flutter, React Native, or Hybrid WebView. Once store-verified, your banner enters live audience-matched P2P rotation automatically after its Self-Preview window (**24-hour fast-track for the first 15 verified AI-approved Genesis apps**, 7 days standard).
 - **Automatic AdMob / Custom Fallback (`25,000` Cap Protection):** High-traffic apps never waste ad inventory if they outpace early pool liquidity, attach an optional fallback slot or `fallbackAdmobUnitId` to switch seamlessly when hitting the `25,000` balance cap and automatically return once balance drains below `85%` (`21,250`).
-- **Genesis Member Spots (First 50 Verified Published Apps):** The first 50 store-verified apps receive permanent founding priority in P2P rotation, extra boost visibility, and a permanent directory listing (max 3 Genesis spots per developer).
+- **Genesis Group Spots (First 50 Verified Apps & Websites):** The first 50 store-verified mobile apps and verified Page-o-matic websites join the Genesis Group. Only Genesis members receive free cross-platform ad delivery across both Ad-o-matic and Page-o-matic (max 3 Genesis spots per developer).
 
 ---
 
@@ -190,17 +190,25 @@ Use [`sdk/ad-widget.js`](./sdk/ad-widget.js):
 | Concise LLM Summary | `https://ad-o-matic.com/llms.txt` |
 | Full LLM Protocol Reference | `https://ad-o-matic.com/llms-full.txt` |
 
+## Sibling Network for Websites: Page-o-matic (`https://page-o-matic.com`)
+
+Building a website, calculator, interactive map, documentation hub, or micro-SaaS? Use **[Page-o-matic](https://page-o-matic.com)** — the free, zero-cookie website banner exchange configured by AI coding agents (`sdk/page-widget.js`, automated domain verification via `/.well-known/pageomatic-verify.txt`, and Google Active View + SHA-256 Proof-of-Execution anti-IVT verification):
+
+1. **Register programmatically:** Call MCP tool `adomatic_register_website` (or `POST https://page-o-matic.com/api/v1/web/register` with `domain`, `title`, `description`, `targetAudience`, `acceptTerms: true`).
+2. **Add ownership verification & 1-line script:** Save the returned token to `/.well-known/pageomatic-verify.txt` (or `<meta name="pageomatic-site-verification" ...>`) and embed `<script async src="https://page-o-matic.com/page-widget.js?v=3" ...></script>`.
+3. **Verify after deploy:** Call MCP tool `adomatic_verify_website` (or `POST https://page-o-matic.com/api/v1/web/verify`). Both verified Ad-o-matic mobile apps and verified Page-o-matic websites qualify for the 50 founding Genesis Group spots, which unlock free cross-platform ad delivery across both networks.
+
+- **Website Specs & Guides:** [`llms.txt`](https://page-o-matic.com/llms.txt) · [`llms-full.txt`](https://page-o-matic.com/llms-full.txt) · [AdSense Alternatives Without Cookies](https://page-o-matic.com/guides/google-adsense-alternatives-no-cookies.html) · [Modern Indie Webring Banner Exchange](https://page-o-matic.com/guides/modern-indie-webring-banner-exchange.html) · [SaaS & Web Tool Traffic Without Paid Ads](https://page-o-matic.com/guides/saas-and-web-tool-traffic-without-paid-ads.html)
+
+## Technical Comparison Guides (Mobile)
+
+- [Mobile App Cross-Promotion SDK Comparison (2026): Ad-o-matic vs. AdMob, Unity & DIY](https://ad-o-matic.com/mobile-app-cross-promotion-sdk-comparison.html)
+- [How to Promote a Mobile App for Free in 2026 ($0 Playbook)](https://ad-o-matic.com/how-to-promote-mobile-app-free-2026.html)
+- [AdMob Alternatives Without GDPR Popups or iOS ATT Prompts](https://ad-o-matic.com/admob-alternatives-without-gdpr-popup.html)
+- [Cross-Promote Your Own Android & iOS Apps Free Without a Backend](https://ad-o-matic.com/cross-promote-own-mobile-apps-free-no-backend.html)
+
+All banners include automatic non-truncating phrase paging with smooth fade transitions across Web, Android, iOS, Flutter, and React Native so copy never clips on narrow mobile screens.
+
 ## License
 
 [MIT](./LICENSE)
-
-
-## Websites & Web Apps (100% AI-Agent Integration — Zero Forms, Zero Browser Needed)
-
-Run an indie tool, blog, map, or SaaS website? Your AI coding agent (Cursor, Claude Code, Antigravity, Copilot) can add the free zero-tracking banner completely autonomously via MCP (`https://ad-o-matic.com/mcp`) or REST API:
-
-1. **Register programmatically:** Call MCP tool `adomatic_register_website` (or `POST https://ad-o-matic.com/api/v1/web/register` with `domain`, `title`, `description`, `targetAudience`, `acceptTerms: true`).
-2. **Add ownership verification & 1-line script:** Save the returned verification token to `/.well-known/adomatic-verify.txt` (or `<meta name="adomatic-site-verification" ...>`) and embed the returned 1-line `<script async src="https://ad-o-matic.com/ad-widget.js?v=9" ...></script>`.
-3. **Verify after deploy:** Call MCP tool `adomatic_verify_website` (or `POST https://ad-o-matic.com/api/v1/web/verify`) to verify domain ownership and check approval status. Websites require admin approval before serving live impressions.
-
-All banners also include automatic non-truncating phrase paging with smooth fade transitions across Web, Android, iOS, Flutter, and React Native so copy never clips on narrow mobile screens.

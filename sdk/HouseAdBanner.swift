@@ -144,6 +144,8 @@ public struct AdomaticBannerModel: Equatable {
     public var storeUrl: String
     public var bannerTheme: String
     public var isGenesisMember: Bool
+    public var appClass: String = "NETWORK_APP"
+    public var approvedWebDomain: String? = nil
     public var adBadge: String
     public var installCta: String
     public var reportTitle: String
@@ -599,6 +601,8 @@ final class AdomaticBannerViewModel: ObservableObject {
             storeUrl: (adObj["storeUrl"] as? String) ?? "https://apps.apple.com",
             bannerTheme: (adObj["bannerTheme"] as? String) ?? "modern_clean",
             isGenesisMember: (adObj["isGenesisMember"] as? Bool) ?? false,
+            appClass: (adObj["appClass"] as? String) ?? "NETWORK_APP",
+            approvedWebDomain: (adObj["approvedWebDomain"] as? String).flatMap { $0.isEmpty ? nil : $0 },
             adBadge: (uiStrings?["adBadge"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "AD",
             installCta: (rawCtaLabel?.isEmpty == false ? rawCtaLabel : nil)
                 ?? (uiStrings?["installCta"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -700,7 +704,13 @@ final class AdomaticBannerViewModel: ObservableObject {
     }
 }
 
-private func resolveLockedIosAppStoreURL(adAppId: String, rawStoreUrl: String, isErrorBanner: Bool = false) -> URL? {
+private func resolveLockedIosAppStoreURL(
+    adAppId: String,
+    rawStoreUrl: String,
+    isErrorBanner: Bool = false,
+    appClass: String = "NETWORK_APP",
+    approvedWebDomain: String? = nil
+) -> URL? {
     let trimmed = rawStoreUrl.trimmingCharacters(in: .whitespacesAndNewlines)
     if isErrorBanner {
         if let comps = URLComponents(string: trimmed),
@@ -714,11 +724,29 @@ private func resolveLockedIosAppStoreURL(adAppId: String, rawStoreUrl: String, i
     if adAppId == "aom_founder_treasury" {
         if let comps = URLComponents(string: trimmed),
            comps.scheme?.lowercased() == "https",
-           comps.host?.lowercased() == "apps.apple.com",
-           comps.path.contains("/app/") {
-            return URL(string: "https://apps.apple.com\(comps.path)")
+           let host = comps.host?.lowercased() {
+            if host == "apps.apple.com", comps.path.contains("/app/") {
+                return URL(string: "https://apps.apple.com\(comps.path)")
+            }
+            if host == "ad-o-matic.com" || host == "www.ad-o-matic.com" || host == "page-o-matic.com" || host == "www.page-o-matic.com" {
+                return comps.url
+            }
         }
         return URL(string: "https://ad-o-matic.com/")
+    }
+    if appClass.uppercased() == "WEB_SITE", let rawDom = approvedWebDomain?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !rawDom.isEmpty {
+        let cleanDom = rawDom.hasPrefix("www.") ? String(rawDom.dropFirst(4)) : rawDom
+        if cleanDom.range(of: #"^[a-z0-9.-]+\.[a-z]{2,}$"#, options: .regularExpression) != nil {
+            if let comps = URLComponents(string: trimmed),
+               comps.scheme?.lowercased() == "https",
+               let rawHost = comps.host?.lowercased() {
+                let host = rawHost.hasPrefix("www.") ? String(rawHost.dropFirst(4)) : rawHost
+                if host == cleanDom || host.hasSuffix(".\(cleanDom)") {
+                    return comps.url
+                }
+            }
+            return URL(string: "https://\(cleanDom)/")
+        }
     }
     if let comps = URLComponents(string: trimmed),
        comps.scheme?.lowercased() == "https",
@@ -1054,12 +1082,14 @@ public struct HouseAdBanner<FallbackContent: View>: View {
         if let target = resolveLockedIosAppStoreURL(
             adAppId: vm.ad.appId,
             rawStoreUrl: vm.ad.storeUrl,
-            isErrorBanner: vm.ad.isErrorBanner
+            isErrorBanner: vm.ad.isErrorBanner,
+            appClass: vm.ad.appClass,
+            approvedWebDomain: vm.ad.approvedWebDomain
         ) {
             if !vm.ad.isErrorBanner {
                 vm.recordClick()
             }
-            if useStoreOverlay && !vm.ad.isErrorBanner {
+            if useStoreOverlay && !vm.ad.isErrorBanner && vm.ad.appClass.uppercased() != "WEB_SITE" {
                 presentIosStoreOverlay(for: target) { fallbackUrl in openURL(fallbackUrl) }
             } else {
                 openURL(target)

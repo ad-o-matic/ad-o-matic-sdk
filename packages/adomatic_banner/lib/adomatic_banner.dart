@@ -198,6 +198,8 @@ class HouseAdData {
   final bool capReached;
   final int recheckAfterSeconds;
   final bool isGenesisMember;
+  final String appClass;
+  final String? approvedWebDomain;
   final HouseAdUiConfig uiConfig;
   final bool isKindergartenPeerPrompt;
   final String? kgSetupStage;
@@ -231,6 +233,8 @@ class HouseAdData {
     this.capReached = false,
     this.recheckAfterSeconds = 60,
     this.isGenesisMember = false,
+    this.appClass = 'NETWORK_APP',
+    this.approvedWebDomain,
     this.uiConfig = const HouseAdUiConfig(),
     this.isKindergartenPeerPrompt = false,
     this.kgSetupStage,
@@ -299,6 +303,8 @@ class HouseAdBanner extends StatefulWidget {
     required String rawStoreUrl,
     required bool isIos,
     bool isErrorBanner = false,
+    String appClass = 'NETWORK_APP',
+    String? approvedWebDomain,
   }) {
     if (isErrorBanner) {
       try {
@@ -315,12 +321,37 @@ class HouseAdBanner extends StatefulWidget {
     if (pkg == 'aom_founder_treasury') {
       try {
         final u = Uri.parse(rawStoreUrl.trim());
+        final h = u.host.toLowerCase();
         if (u.scheme == 'https' &&
-            (u.host == 'play.google.com' || u.host == 'apps.apple.com')) {
+            (h == 'play.google.com' ||
+                h == 'apps.apple.com' ||
+                h == 'ad-o-matic.com' ||
+                h == 'www.ad-o-matic.com' ||
+                h == 'page-o-matic.com' ||
+                h == 'www.page-o-matic.com')) {
           return u;
         }
       } catch (_) {}
       return Uri.parse('https://ad-o-matic.com/');
+    }
+    if (appClass.toUpperCase() == 'WEB_SITE' &&
+        approvedWebDomain != null &&
+        approvedWebDomain.trim().isNotEmpty) {
+      final cleanDom = approvedWebDomain
+          .trim()
+          .toLowerCase()
+          .replaceFirst(RegExp(r'^www\.'), '');
+      if (RegExp(r'^[a-z0-9.-]+\.[a-z]{2,}$').hasMatch(cleanDom)) {
+        try {
+          final u = Uri.parse(rawStoreUrl.trim());
+          final h = u.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
+          if (u.scheme == 'https' &&
+              (h == cleanDom || h.endsWith('.$cleanDom'))) {
+            return u;
+          }
+        } catch (_) {}
+        return Uri.parse('https://$cleanDom/');
+      }
     }
 
     if (isIos) {
@@ -841,6 +872,10 @@ class _HouseAdBannerState extends State<HouseAdBanner>
             capReached: false,
             recheckAfterSeconds: recheckSec,
             isGenesisMember: (adObj['isGenesisMember'] as bool?) ?? false,
+            appClass: (adObj['appClass'] as String?) ?? 'NETWORK_APP',
+            approvedWebDomain: (adObj['approvedWebDomain'] as String?)?.trim().isNotEmpty == true
+                ? (adObj['approvedWebDomain'] as String).trim()
+                : null,
             uiConfig: uiCfg,
             isKindergartenPeerPrompt: isKgPrompt,
             kgSetupStage: (adObj['kgSetupStage'] ?? json['kgSetupStage'])?.toString(),
@@ -997,6 +1032,8 @@ class _HouseAdBannerState extends State<HouseAdBanner>
       rawStoreUrl: ad.storeUrl,
       isIos: _isIos,
       isErrorBanner: ad.isErrorBanner,
+      appClass: ad.appClass,
+      approvedWebDomain: ad.approvedWebDomain,
     );
     if (safeUri == null) return;
 

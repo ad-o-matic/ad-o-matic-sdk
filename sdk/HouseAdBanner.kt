@@ -203,6 +203,8 @@ data class HouseAd(
     val bannerType: String = "STRIP",
     val bannerTheme: String = "modern_clean",
     val isGenesisMember: Boolean = false,
+    val appClass: String = "NETWORK_APP",
+    val approvedWebDomain: String? = null,
     val fallbackType: String = "NONE",
     val admobUnitId: String? = null,
     val active: Boolean = true,
@@ -664,6 +666,8 @@ class HouseAdManager(
                             bannerType = resolvedType,
                             bannerTheme = adObj.optString("bannerTheme", "modern_clean"),
                             isGenesisMember = adObj.optBoolean("isGenesisMember", false),
+                            appClass = adObj.optString("appClass", "NETWORK_APP"),
+                            approvedWebDomain = adObj.optString("approvedWebDomain", "").takeIf { it.isNotBlank() && it != "null" },
                             fallbackType = fallbackType,
                             admobUnitId = admobId,
                             active = true,
@@ -838,7 +842,13 @@ class HouseAdManager(
 
 private val VALID_ANDROID_PKG_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_-]+)+$")
 
-private fun resolveLockedAndroidStoreUri(adAppId: String, rawStoreUrl: String, isErrorBanner: Boolean = false): Uri? {
+private fun resolveLockedAndroidStoreUri(
+    adAppId: String,
+    rawStoreUrl: String,
+    isErrorBanner: Boolean = false,
+    appClass: String = "NETWORK_APP",
+    approvedWebDomain: String? = null
+): Uri? {
     val pkg = adAppId.trim()
     if (isErrorBanner) {
         try {
@@ -857,8 +867,24 @@ private fun resolveLockedAndroidStoreUri(adAppId: String, rawStoreUrl: String, i
             if (u.scheme == "https" && host == "play.google.com" && u.path == "/store/apps/details" && !u.getQueryParameter("id").isNullOrBlank()) {
                 return Uri.parse("https://play.google.com/store/apps/details?id=${URLEncoder.encode(u.getQueryParameter("id")!!.trim(), "UTF-8")}")
             }
+            if (u.scheme == "https" && (host == "ad-o-matic.com" || host == "www.ad-o-matic.com" || host == "page-o-matic.com" || host == "www.page-o-matic.com")) {
+                return u
+            }
         } catch (_: Exception) {}
         return Uri.parse("https://ad-o-matic.com/")
+    }
+    if (appClass.equals("WEB_SITE", ignoreCase = true) && !approvedWebDomain.isNullOrBlank()) {
+        val cleanDom = approvedWebDomain.trim().lowercase().removePrefix("www.")
+        if (Regex("^[a-z0-9.-]+\\.[a-z]{2,}$").matches(cleanDom)) {
+            try {
+                val u = Uri.parse(rawStoreUrl.trim())
+                val host = u.host?.lowercase()?.removePrefix("www.") ?: ""
+                if (u.scheme == "https" && (host == cleanDom || host.endsWith(".$cleanDom"))) {
+                    return u
+                }
+            } catch (_: Exception) {}
+            return Uri.parse("https://$cleanDom/")
+        }
     }
     if (!VALID_ANDROID_PKG_REGEX.matches(pkg)) return null
     try {
@@ -1297,7 +1323,7 @@ fun HouseAdBanner(
                                     } catch (_: Exception) {}
                                 }
                             } else {
-                                val safeStoreUri = resolveLockedAndroidStoreUri(ad.appId, ad.storeUrl, ad.isErrorBanner)
+                                val safeStoreUri = resolveLockedAndroidStoreUri(ad.appId, ad.storeUrl, ad.isErrorBanner, ad.appClass, ad.approvedWebDomain)
                                 if (safeStoreUri != null) {
                                     if (!ad.isErrorBanner) manager.recordClick()
                                     try {

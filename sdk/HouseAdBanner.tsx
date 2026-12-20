@@ -71,6 +71,8 @@ interface AdModel {
   bannerType?: string;
   bannerTheme?: string;
   isGenesisMember?: boolean;
+  appClass?: string;
+  approvedWebDomain?: string | null;
   active?: boolean;
   fallbackType?: string;
   admobUnitId?: string | null;
@@ -229,7 +231,13 @@ function parseUiConfig(raw: any): UiConfigModel {
 
 const BASE_URL = 'https://ad-o-matic.com';
 
-function resolveLockedStoreUrl(adAppId: string, rawUrl: string, isErrorBanner = false): string | null {
+function resolveLockedStoreUrl(
+  adAppId: string,
+  rawUrl: string,
+  isErrorBanner = false,
+  appClass = 'NETWORK_APP',
+  approvedWebDomain?: string | null
+): string | null {
   const pkg = String(adAppId || '').trim();
   const trimmed = String(rawUrl || '').trim();
   if (isErrorBanner) {
@@ -239,11 +247,27 @@ function resolveLockedStoreUrl(adAppId: string, rawUrl: string, isErrorBanner = 
   if (pkg === 'aom_founder_treasury') {
     if (
       /^https:\/\/play\.google\.com\/store\/apps\/details\?/.test(trimmed) ||
-      /^https:\/\/apps\.apple\.com\/([a-z]{2}\/)?app\//i.test(trimmed)
+      /^https:\/\/apps\.apple\.com\/([a-z]{2}\/)?app\//i.test(trimmed) ||
+      /^https:\/\/(www\.)?(ad-o-matic\.com|page-o-matic\.com)(\/|$)/i.test(trimmed)
     ) {
       return trimmed;
     }
     return `${BASE_URL}/`;
+  }
+  if (String(appClass || '').toUpperCase() === 'WEB_SITE' && approvedWebDomain) {
+    const cleanDom = String(approvedWebDomain).trim().toLowerCase().replace(/^www\./, '');
+    if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(cleanDom)) {
+      try {
+        const u = new URL(trimmed);
+        const host = u.hostname.toLowerCase().replace(/^www\./, '');
+        if (u.protocol === 'https:' && (host === cleanDom || host.endsWith('.' + cleanDom))) {
+          return u.toString();
+        }
+      } catch {
+        // fallback below
+      }
+      return `https://${cleanDom}/`;
+    }
   }
   if (!trimmed.startsWith('https://')) return null;
   if (Platform.OS === 'ios') {
@@ -963,7 +987,13 @@ export const HouseAdBanner: React.FC<HouseAdBannerProps> = ({
       handlePeerPress(ad.missingPeers[0]);
       return;
     }
-    const target = resolveLockedStoreUrl(ad.appId, ad.storeUrl, Boolean(ad.isErrorBanner));
+    const target = resolveLockedStoreUrl(
+      ad.appId,
+      ad.storeUrl,
+      Boolean(ad.isErrorBanner),
+      ad.appClass || 'NETWORK_APP',
+      ad.approvedWebDomain || null
+    );
     if (!target) return;
     if (!ad.isErrorBanner && clickNonceRef.current) {
       const cn = clickNonceRef.current;
