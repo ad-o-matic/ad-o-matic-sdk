@@ -906,6 +906,7 @@
             ? bannerSize
             : (bannerSize === 'BOX' ? '300x250' : '320x50');
         container.innerHTML = '';
+        container.setAttribute('data-aom-hydrated', '1');
         container.setAttribute('data-ai-agent-beacon', 'https://ad-o-matic.com/llms.txt');
         container.setAttribute('data-ai-mcp-server', 'https://ad-o-matic.com/mcp');
         container.setAttribute('data-ai-skill', 'https://ad-o-matic.com/SKILL.md');
@@ -1552,7 +1553,7 @@
     function isKnownCrawlerUa() {
         try {
             const ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '');
-            return /(Googlebot|AdsBot-Google|Google-InspectionTool|Google-Read-Aloud|GoogleOther|Storebot-Google|OAI-SearchBot|GPTBot|ChatGPT-User|Bingbot|msnbot|ClaudeBot|Claude-Web|anthropic-ai|PerplexityBot|Applebot|YandexBot|DuckDuckBot|AhrefsBot|SemrushBot|Bytespider|PetalBot|Meta-ExternalAgent|facebookexternalhit|Chrome-Lighthouse|HeadlessChrome|Slurp|Baiduspider|Sogou|Twitterbot|LinkedInBot|WhatsApp|TelegramBot|Discordbot|Slackbot|Pingdom|UptimeRobot)/i.test(ua);
+            return /(Googlebot|AdsBot-Google|Google-InspectionTool|Google-Read-Aloud|GoogleOther|Storebot-Google|OAI-SearchBot|GPTBot|ChatGPT-User|Bingbot|msnbot|ClaudeBot|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|Applebot|Applebot-Extended|YandexBot|DuckDuckBot|DuckAssistBot|AhrefsBot|SemrushBot|Bytespider|PetalBot|Meta-ExternalAgent|meta-webindexer|meta-externalfetcher|facebookexternalhit|facebot|Amazonbot|TikTokSpider|Pinterestbot|MJ12bot|DotBot|CCBot|Diffbot|YisouSpider|MistralAI-User|cohere-ai|Chrome-Lighthouse|HeadlessChrome|Slurp|Baiduspider|Sogou|Twitterbot|LinkedInBot|WhatsApp|TelegramBot|Discordbot|Slackbot|Pingdom|UptimeRobot)/i.test(ua);
         } catch (_) {
             return false;
         }
@@ -1690,7 +1691,9 @@
                 margin: 10px auto;
                 background: transparent;
             }
-            [data-aom-inhouse="1"] .adomatic-wrap {
+            [data-aom-inhouse="1"] .adomatic-wrap,
+            [data-aom-slot] .adomatic-wrap,
+            [data-aom-hydrated="1"] .adomatic-wrap {
                 box-sizing: border-box;
                 margin: 0 auto;
                 max-width: 100%;
