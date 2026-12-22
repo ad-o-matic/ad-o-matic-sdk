@@ -1,6 +1,6 @@
 # <img src="assets/icon-192.png" alt="Ad-o-matic" width="30" height="30" valign="middle" /> Ad-o-matic
 
-Cross-promotion SDKs for mobile apps and websites, with no tracking IDs, cookies, or GDPR consent popups.
+Cross-promotion SDKs for mobile apps and businesses whose main revenue comes from services, subscriptions, or sales rather than ad payouts. Not a direct AdMob or AdSense competitor: turn spare banner space into visibility across other apps and app stores with no tracking IDs, cookies, or GDPR consent popups.
 
 [![Ad-o-matic Genesis](https://ad-o-matic.com/badge/genesis.svg)](https://ad-o-matic.com)
 [![Zero-Tracking P2P](https://ad-o-matic.com/badge/zero-tracking.svg)](https://ad-o-matic.com/privacy.html)
