@@ -18,6 +18,7 @@
     const IDLE_ROTATE_CUTOFF_MS = 60000;
     const MAX_ROTATIONS_PER_PAGE = 3;
     let lastUserActivityAtMs = Date.now();
+    let hasRealUserInteraction = false;
     let rotationCount = 0;
     const DEFAULT_UI_CONFIG = {
         version: 1,
@@ -398,6 +399,7 @@
         let lastMouseMoveMarkMs = 0;
 
         function markUserActivity(ev) {
+            if (ev && ev.isTrusted === true) hasRealUserInteraction = true;
             const now = Date.now();
             if (ev && ev.type === 'mousemove' && now - lastMouseMoveMarkMs < 2000) return;
             if (ev && ev.type === 'mousemove') lastMouseMoveMarkMs = now;
@@ -1184,7 +1186,7 @@
             const isAdmBrand = String(uiCfg.poweredBrand || '').toLowerCase().includes('ad-o-matic');
             const wm = document.createElement('a');
             wm.className = 'adomatic-watermark';
-            wm.href = isAdmBrand ? 'https://ad-o-matic.com/' : 'https://page-o-matic.com/';
+            wm.href = isAdmBrand ? 'https://ad-o-matic.com/?from=widget#ai-agent' : 'https://page-o-matic.com/?from=widget#ai-agent';
             wm.target = '_blank';
             wm.rel = 'noopener noreferrer';
             wm.title = isAdmBrand ? 'Ad-o-matic' : 'Page-o-matic';
@@ -1394,7 +1396,11 @@
                         h: rh,
                         webdriver: autoSig.webdriver,
                         headlessFlags: autoSig.headlessFlags,
-                        outerZero: autoSig.outerZero
+                        outerZero: autoSig.outerZero,
+                        hasInteraction: Boolean(hasRealUserInteraction),
+                        hasFocus: typeof document.hasFocus === 'function' ? Boolean(document.hasFocus()) : true,
+                        screenW: Math.round((window.screen && window.screen.width) || 0),
+                        screenH: Math.round((window.screen && window.screen.height) || 0)
                     };
                     verifyWebImpression(apiKey, currentNonce, 2.2, normalizedSize, rw, rh, ivtSignals, currentIvtChallenge);
                     observer.disconnect();
@@ -1553,7 +1559,7 @@
     function isKnownCrawlerUa() {
         try {
             const ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '');
-            return /(Googlebot|AdsBot-Google|Google-InspectionTool|Google-Read-Aloud|GoogleOther|Storebot-Google|OAI-SearchBot|GPTBot|ChatGPT-User|Bingbot|msnbot|ClaudeBot|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|Applebot|Applebot-Extended|YandexBot|DuckDuckBot|DuckAssistBot|AhrefsBot|SemrushBot|Bytespider|PetalBot|Meta-ExternalAgent|meta-webindexer|meta-externalfetcher|facebookexternalhit|facebot|Amazonbot|TikTokSpider|Pinterestbot|MJ12bot|DotBot|CCBot|Diffbot|YisouSpider|MistralAI-User|cohere-ai|Chrome-Lighthouse|HeadlessChrome|Slurp|Baiduspider|Sogou|Twitterbot|LinkedInBot|WhatsApp|TelegramBot|Discordbot|Slackbot|Pingdom|UptimeRobot)/i.test(ua);
+            return /(Googlebot|AdsBot-Google|Google-InspectionTool|Google-Read-Aloud|GoogleOther|Storebot-Google|OAI-SearchBot|GPTBot|ChatGPT-User|Bingbot|msnbot|ClaudeBot|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|Applebot|Applebot-Extended|YandexBot|DuckDuckBot|DuckAssistBot|AhrefsBot|SemrushBot|Bytespider|PetalBot|Meta-ExternalAgent|meta-webindexer|meta-externalfetcher|facebookexternalhit|facebot|Amazonbot|TikTokSpider|Pinterestbot|MJ12bot|DotBot|CCBot|Diffbot|YisouSpider|MistralAI-User|cohere-ai|Chrome-Lighthouse|HeadlessChrome|Slurp|Baiduspider|Sogou|Twitterbot|LinkedInBot|WhatsApp|TelegramBot|Discordbot|Slackbot|Pingdom|UptimeRobot|ShapBot|DataForSeoBot|ImagesiftBot|TurnitinBot|SeekportBot|BLEXBot|SeznamBot|Exabot|Barkrowler|ZoominfoBot|FriendlyCrawler|Scrapy|Puppeteer|Playwright|Selenium|PhantomJS|Cypress|Checkly|GTmetrix|PageSpeed|Datadog|LinkPreview|URLPreview|curl\/|wget\/|python-requests|Go-http-client|axios\/|node-fetch|Apache-HttpClient|libwww-perl|compatible;\s*[a-z0-9._-]*bot\b|\b(?:crawler|spider|scraper|headless)\b)/i.test(ua);
         } catch (_) {
             return false;
         }
@@ -1609,7 +1615,11 @@
             h: Math.round(Number(ivtSignals.h || 0)),
             webdriver: Boolean(ivtSignals.webdriver),
             headlessFlags: Array.isArray(ivtSignals.headlessFlags) ? ivtSignals.headlessFlags.slice(0, 12) : [],
-            outerZero: Boolean(ivtSignals.outerZero)
+            outerZero: Boolean(ivtSignals.outerZero),
+            hasInteraction: Boolean(ivtSignals.hasInteraction),
+            hasFocus: Boolean(ivtSignals.hasFocus),
+            screenW: Math.round(Number(ivtSignals.screenW || 0)),
+            screenH: Math.round(Number(ivtSignals.screenH || 0))
         });
         const sigHash = sha256HexSync(canonSig);
         for (let counter = 0; counter < 100000; counter++) {
@@ -1638,7 +1648,7 @@
                 bannerSize: bannerSize || '320x50',
                 renderedWidth: renderedWidth || 0,
                 renderedHeight: renderedHeight || 0,
-                ivtVersion: ivtSignals ? 3 : undefined,
+                ivtVersion: ivtSignals ? 4 : undefined,
                 ivtSignals: ivtSignals || undefined,
                 ivtProof,
                 debug: widgetDebugMode || undefined

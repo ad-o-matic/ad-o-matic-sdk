@@ -7,6 +7,8 @@ Cross-promotion SDKs for mobile apps and businesses whose main revenue comes fro
 [![pub package](https://img.shields.io/pub/v/adomatic_banner.svg)](https://pub.dev/packages/adomatic_banner)
 [![npm version](https://img.shields.io/npm/v/adomatic-react-native.svg)](https://www.npmjs.com/package/adomatic-react-native)
 [![Official MCP Registry](https://img.shields.io/badge/MCP%20Registry-com.ad--o--matic%2Fadomatic-1A56F0)](https://registry.modelcontextprotocol.io/v0.1/servers?search=ad-o-matic)
+[![ad-o-matic/ad-o-matic-sdk MCP server](https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk/badges/score.svg)](https://glama.ai/mcp/servers/ad-o-matic/ad-o-matic-sdk)
+[![Ad-o-matic MCP connector](https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic/badges/score.svg)](https://glama.ai/mcp/connectors/com.ad-o-matic/ad-o-matic)
 
 ![Ad-o-matic Integration Demo](./assets/ad-o-matic-demo.gif)
 
@@ -89,6 +91,8 @@ npx skills add ad-o-matic/ad-o-matic-sdk
 Documentation endpoints:
 - Mobile docs: `https://ad-o-matic.com/llms.txt` and `https://ad-o-matic.com/llms-full.txt`
 - Web docs: `https://page-o-matic.com/llms.txt` and `https://page-o-matic.com/llms-full.txt`
+- Free Cookie & Ad-Tracker Checker: `https://page-o-matic.com/check.html`
+- WordPress Plugin: `https://page-o-matic.com/wordpress.html`
 - OpenAPI spec: `https://ad-o-matic.com/openapi.json`
 
 ## License
